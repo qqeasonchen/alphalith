@@ -209,3 +209,91 @@ def test_docs_site_unclosed_code_and_missing_content(monkeypatch, tmp_path):
     assert ds.available_pages("zh") == []
     with pytest.raises(FileNotFoundError):
         ds.build_site(tmp_path / "out")
+
+
+def test_v1_path_overrides_and_home_fallback(monkeypatch, tmp_path):
+    custom = tmp_path / "mkt"
+    monkeypatch.setenv("ALPHALITH_MARKET_DIR", str(custom))
+    assert mk._market_dir() == custom
+
+    monkeypatch.delenv("ALPHALITH_MARKET_DIR")
+    monkeypatch.delenv("ALPHALITH_DB_PATH", raising=False)
+    monkeypatch.delenv("ALPHALITH_TRADE_DB_PATH", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    assert mk._market_dir() == tmp_path / "home" / ".alphalith" / "marketplace"
+    assert tr._db_path() == tmp_path / "home" / ".alphalith" / "trading.db"
+
+
+def test_v1_residual_branches(monkeypatch):
+    bars = [_bar(c=1.0), _bar(c=2.0), _bar(c=3.0)]
+    # 未识别的参数类型 → 默认值
+    assert mk._resolve_num(["x"], {}, 3) == 3
+    # 指标 spec 直接用参数字符串（缓存键走参数解析分支）
+    ctx = mk._EvalCtx(bars, {"fast": 1})
+    assert ctx.value({"indicator": "sma", "period": "fast"}, 2) == pytest.approx(3.0)
+    assert ctx.value({"indicator": "sma", "period": "fast"}, 2) == pytest.approx(3.0)
+    assert mk._eval_cond({"left": 1, "op": ">", "right": 0}, ctx, -1) is False
+    # 私有序列函数的 period<=0 保护
+    assert mk._boll_series([1.0], 0) == ([None], [None], [None])
+    assert mk._vol_ratio_series([1.0], 0) == [None]
+    assert mk._pct_change_series([1.0], 0) == [None]
+    assert mk._rolling_extreme([1.0], 0, max) == [None]
+    assert mk._zscore_series([1.0], 0) == [None]
+
+    # check_exits 跳过均价或现价非正的脏持仓
+    trash = [
+        {"symbol": "NVDA", "avg_cost": 0.0, "price": 10.0, "quantity": 10, "available_qty": 10, "last_price": 10.0},
+        {"symbol": "AAPL", "avg_cost": 10.0, "price": 0.0, "quantity": 10, "available_qty": 10, "last_price": 0.0},
+    ]
+    monkeypatch.setattr(tr, "get_positions", lambda account="default", price_fn=None: trash)
+    assert tr.check_exits("sl_edge") == []
+
+    # 非 T+1 场景下可用数量为 0 → 无可用持仓可卖
+    monkeypatch.setattr(tr, "get_positions", lambda account="default", price_fn=None: [
+        {"symbol": "NASDAQ:NVDA", "avg_cost": 10.0, "price": 10.0, "quantity": 10, "available_qty": 0, "last_price": 10.0},
+    ])
+    tr.set_config(enforce_t1=False)
+    tr.create_account("sel0", 100000)
+    r = tr.execute_signal("sel0", "NVDA", "sell", price=10.0)
+    assert r["executed"] is False and r["reason"] == "无可用持仓可卖"
+
+
+def test_v1_cli_residual_branches(monkeypatch, capsys):
+    from alphalith import cli
+
+    def run(*argv):
+        capsys.readouterr()
+        rc = cli.main(list(argv))
+        return rc, capsys.readouterr().out
+
+    # strategy info 打印插件代码 / rate 缺 target
+    plugin = mk.StrategyManifest.from_dict({
+        "id": "edgeplug", "name": "Edge Plugin", "kind": "plugin",
+        "code": "def decide(bars):\n    return ('hold', 0.4, '')\n",
+    })
+    mk.install_strategy(plugin)
+    rc, out = run("strategy", "info", "edgeplug")
+    assert rc == 0 and "插件代码:" in out
+    rc, out = run("strategy", "rate")
+    assert rc == 1 and "请提供策略 ID" in out
+
+    # trade summary 带持仓的文本输出
+    monkeypatch.setattr(tr, "quote_price", lambda symbol: 10.0)
+    tr.set_config(commission_rate=0.0, min_commission=0.0, transfer_fee_rate=0.0,
+                  stamp_duty_rate=0.0, slippage_bps=0.0, enforce_t1=False)
+    tr.create_account("edgecli", 100000)
+    order = tr.place_order("edgecli", "600519", "buy", 100, price=10.0)
+    assert order["status"] == "filled"
+    rc, out = run("trade", "summary", "--account", "edgecli")
+    assert rc == 0 and "600519.SS" in out and "浮盈" in out
+
+    # trade run 未成交时输出 reason
+    monkeypatch.setattr(tr, "decide_for_symbol", lambda *a, **k: {
+        "action": "hold", "confidence": 0.2, "reason": "观望"})
+    rc, out = run("trade", "run", "600519", "--account", "edgecli")
+    assert rc == 0 and "hold" in out and "信号为 hold，不交易" in out
+
+    # trade exits 触发后的文本输出
+    monkeypatch.setattr(tr, "quote_price", lambda symbol: 13.0)
+    rc, out = run("trade", "exits", "--account", "edgecli")
+    assert rc == 0 and "take_profit" in out and "✅" in out and "盈亏" in out

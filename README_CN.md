@@ -164,7 +164,7 @@ alphalith compare 600519 0700.HK NVDA --depth standard  # 每个标的用更深�
 | `signal_score` | A 股资金流信号评分（龙虎榜 / 大宗交易 / 北向 / 解禁 / 板块热点） |
 
 单个标的失败会记入 `errors`，不影响其余标的；默认 `quick` 深度，**不写入**决策日志。
-测试套件已补齐为 691 项测试（`pytest -q`，行覆盖率 97%；marketplace / trading / docs 98-99%，lark / telegram / webhook / AES 均 100%）。
+测试套件已补齐为 694 项测试（`pytest -q`，行覆盖率 97%；marketplace / trading / docs 99-100%，lark / telegram / webhook / AES 均 100%）。
 
 ---
 
@@ -421,7 +421,7 @@ alphalith/
 - ✅ **v0.7** — Lark / 飞书 Bot（应用机器人 + 自定义机器人 + 加密事件回调）· Webhook → Lark/飞书 推送 · 200 项测试
 - ✅ **v0.7.1** — 测试套件 200 → 634（覆盖率 49% → 97%；lark / telegram / webhook / AES 100%）· 修复 13 个真实 bug（相对导入、配置深拷贝、SSE 阻塞、CLI 遮蔽、信号评分字段错配、港股代码映射、LLM JSON 健壮性）
 - ✅ **v0.8** — 策略市场：规则 DSL + 插件策略 · 6 个社区策略 · 打包导入导出（SHA-256 校验）· 评分 · 远程索引
-- ✅ **v1.0** — 模拟实盘引擎（费用、T+1、风控、止损止盈、策略自动下单）· WebhookBroker 实盘桥接 · 社区策略包 · 中/英/日文档站 · 691 项测试
+- ✅ **v1.0** — 模拟实盘引擎（费用、T+1、风控、止损止盈、策略自动下单）· WebhookBroker 实盘桥接 · 社区策略包 · 中/英/日文档站 · 694 项测试
 
 ---
 

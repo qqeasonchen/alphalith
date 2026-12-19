@@ -166,9 +166,9 @@ What it compares (all percentage / normalized so they are cross-market comparabl
 | `signal_score` | A-share capital-flow composite score (dragon-tiger list / block trades / northbound / unlock / hot sectors) |
 
 Single-symbol failures are isolated into `errors` and never block the rest. Default depth is `quick`;
-results are **not** written to the decision journal. 691 tests cover the ranking formula,
+results are **not** written to the decision journal. 694 tests cover the ranking formula,
 error isolation, renderers, CLI, bots, the marketplace, paper trading and the 7-layer pipeline
-(`pytest -q`, 97% line coverage; marketplace / trading / docs 98-99%, lark / telegram / webhook / AES at 100%).
+(`pytest -q`, 97% line coverage; marketplace / trading / docs 99-100%, lark / telegram / webhook / AES at 100%).
 
 ---
 
@@ -430,7 +430,7 @@ alphalith/
 - ✅ **v0.7** — Lark / 飞书 Bot (app bot + custom webhook + encrypted event server) · Webhook → Lark/Feishu push · 200 tests
 - ✅ **v0.7.1** — Test suite 200 → 634 (coverage 49% → 97%; lark / telegram / webhook / AES 100%) · 13 bug fixes (import, config deep-copy, SSE hang, CLI shadowing, signal-score data mismatch, HK code mapping, LLM JSON robustness)
 - ✅ **v0.8** — Strategy Marketplace: rule DSL + plugin strategies · 6 community strategies · install/export/import with SHA-256 · ratings · remote registry
-- ✅ **v1.0** — Paper trading engine (fees, T+1, risk controls, stop-loss/take-profit, strategy execution) · WebhookBroker live bridge · community bundles · zh/en/ja docs site · 691 tests
+- ✅ **v1.0** — Paper trading engine (fees, T+1, risk controls, stop-loss/take-profit, strategy execution) · WebhookBroker live bridge · community bundles · zh/en/ja docs site · 694 tests
 
 ---
 
