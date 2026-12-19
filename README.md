@@ -166,8 +166,8 @@ What it compares (all percentage / normalized so they are cross-market comparabl
 | `signal_score` | A-share capital-flow composite score (dragon-tiger list / block trades / northbound / unlock / hot sectors) |
 
 Single-symbol failures are isolated into `errors` and never block the rest. Default depth is `quick`;
-results are **not** written to the decision journal. 588 offline tests cover the ranking formula,
-error isolation, renderers, CLI, bots and the 7-layer pipeline (`pytest -q`, ~95% line coverage).
+results are **not** written to the decision journal. 632 offline tests cover the ranking formula,
+error isolation, renderers, CLI, bots and the 7-layer pipeline (`pytest -q`, 97% line coverage; lark / telegram / webhook / AES at 100%).
 
 ---
 
@@ -359,7 +359,7 @@ alphalith/
 - ✅ **v0.5** — Cross-market `compare` (table / JSON / HTML) · Offline test suite (94 tests) · Apache-2.0 LICENSE file
 - ✅ **v0.6** — TradingView Webhook (auto analyze + SQLite + Telegram push) · Telegram Bot (`/analyze` `/compare` `/backtest`)
 - ✅ **v0.7** — Lark / 飞书 Bot (app bot + custom webhook + encrypted event server) · Webhook → Lark/Feishu push · 200 tests
-- ✅ **v0.7.1** — Test suite 200 → 588 (coverage 49% → 95%) · 13 bug fixes (import, config deep-copy, SSE hang, CLI shadowing, signal-score data mismatch, HK code mapping, LLM JSON robustness)
+- ✅ **v0.7.1** — Test suite 200 → 632 (coverage 49% → 97%; lark / telegram / webhook / AES 100%) · 13 bug fixes (import, config deep-copy, SSE hang, CLI shadowing, signal-score data mismatch, HK code mapping, LLM JSON robustness)
 - 📋 **v0.8** — Strategy Marketplace
 - 📋 **v1.0** — Live trading · Community strategies · Multi-language docs
 
