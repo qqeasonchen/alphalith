@@ -273,3 +273,49 @@ alphalith feishu --app-id ... --app-secret ... --receive-id oc_xxxx --test
 | `/backtest <标的> [策略]` | 策略回测 |
 | `/id` | 返回当前 chat id |
 | `/help` / `/start` | 指令帮助 |
+
+## `strategy` — 策略市场（v0.8）
+
+```bash
+alphalith strategy list                     # 内置 + 社区 + 远程 + 已安装
+alphalith strategy list --installed --json
+alphalith strategy search 放量 [--tag trend] [--source community]
+alphalith strategy info golden_cross_volume [--json]
+alphalith strategy install golden_cross_volume [--force]
+alphalith strategy install --file my_strategy.json [--force]
+alphalith strategy export golden_cross_volume --output packs/gcv.json
+alphalith strategy rate golden_cross_volume --stars 5 --comment "稳健"
+alphalith strategy uninstall golden_cross_volume
+alphalith strategy refresh                  # 拉取 ALPHALITH_MARKETPLACE_URL 远程索引
+```
+
+导出的策略包格式为 `alphalith-strategy/1`，带 SHA-256 校验和；安装校验失败会拒绝导入。
+规则 DSL、指标列表与社区策略说明见 `alphalith docs` 生成的 marketplace 页面。
+
+## `trade` — 模拟实盘交易（v1.0）
+
+```bash
+alphalith trade init --account demo --cash 100000
+alphalith trade summary --account demo [--json]
+alphalith trade buy 600519 --qty 100 --account demo [--price 1587] [--limit 1580]
+alphalith trade sell 600519 --qty 100 --account demo
+alphalith trade orders --account demo [--recent 20] [--json]
+alphalith trade positions --account demo [--json]
+alphalith trade run 600519 0700.HK --strategy golden_cross_volume --account demo
+alphalith trade run 600519 --strategy analyze --account demo
+alphalith trade exits --account demo
+alphalith trade kill on|off
+alphalith trade config [--set key=value ...] [--json]
+```
+
+默认使用模拟盘（SQLite 记账）；`--broker-url URL` 改为通过 `WebhookBroker` 把订单 POST 到自建券商网关。
+费用、风控与配置项说明见 `alphalith docs` 生成的 trading 页面。
+
+## `docs` — 多语言文档站点（v1.0）
+
+```bash
+alphalith docs --output site                # zh / en / ja 全量
+alphalith docs --lang en --output site-en   # 单语言
+```
+
+生成 `site/index.html` 与 `site/<lang>/{index,marketplace,trading}.html`，纯静态无外部依赖。

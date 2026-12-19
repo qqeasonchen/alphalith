@@ -38,7 +38,7 @@
 | Cost is too high for retail ($0.5+/run) | DeepSeek default → **<$0.01 per analysis** |
 | A-share / HK quirks (T+1, lot size, stamp duty) ignored | Full **market-rule engine** built-in |
 | Foreign tools, English-only, hard for Chinese users | **Bilingual** prompts & UI from day one |
-| No path to live trading | **TradingView Webhook** native support |
+| No path to live trading | **TradingView Webhook** + **paper trading engine** + **Broker / WebhookBroker** bridge |
 
 ---
 
@@ -166,8 +166,9 @@ What it compares (all percentage / normalized so they are cross-market comparabl
 | `signal_score` | A-share capital-flow composite score (dragon-tiger list / block trades / northbound / unlock / hot sectors) |
 
 Single-symbol failures are isolated into `errors` and never block the rest. Default depth is `quick`;
-results are **not** written to the decision journal. 634 tests cover the ranking formula,
-error isolation, renderers, CLI, bots and the 7-layer pipeline (`pytest -q`, 97% line coverage; lark / telegram / webhook / AES at 100%).
+results are **not** written to the decision journal. 691 tests cover the ranking formula,
+error isolation, renderers, CLI, bots, the marketplace, paper trading and the 7-layer pipeline
+(`pytest -q`, 97% line coverage; marketplace / trading / docs 98-99%, lark / telegram / webhook / AES at 100%).
 
 ---
 
@@ -263,7 +264,72 @@ Telegram: `--lark-webhook-url` (+ `--lark-webhook-secret`), or
 
 ---
 
+## 🛒 Strategy Marketplace (v0.8)
 
+Three kinds of strategies, all usable with `alphalith backtest --strategy <id>` and `alphalith trade run`:
+
+| Kind | Format | Notes |
+|---|---|---|
+| `builtin` | `ma_cross`, `macd`, `rsi`, `bollinger`, `momentum`, `reversal` | shipped, no install |
+| `rule` | JSON DSL (`params` + `buy`/`sell` condition trees) | zero code execution, safe to share |
+| `plugin` | Python `decide(bars)` embedded in manifest | review before installing |
+
+Rule DSL supports `all` / `any` / `not`, operators `> >= < <= == != between cross_above cross_below`,
+and indicators `sma ema rsi macd macd_signal macd_hist boll_upper boll_mid boll_lower vol_ratio
+pct_change high_n low_n zscore`.
+
+```bash
+alphalith strategy list                       # built-in + 6 community rules + remote + installed
+alphalith strategy search volume --json
+alphalith strategy info golden_cross_volume
+alphalith strategy install golden_cross_volume
+alphalith strategy export golden_cross_volume --output packs/gcv.json   # alphalith-strategy/1 + SHA-256
+alphalith strategy install --file packs/gcv.json
+alphalith strategy rate golden_cross_volume --stars 5 --comment "steady"
+alphalith strategy refresh                    # fetch ALPHALITH_MARKETPLACE_URL index
+```
+
+Community strategies ship as `alphalith-strategy/1` bundles with SHA-256 checksums; ratings live in
+`~/.alphalith/marketplace/ratings.json`; installed strategies go to `~/.alphalith/marketplace/installed/`.
+
+---
+
+## 💼 Paper / Live Trading (v1.0)
+
+Default account is **paper trading** (local SQLite ledger, no real money). Fees, slippage and
+market rules are modelled: 0.03% commission (min ¥5), 0.05% stamp duty on A-share sells,
+0.001% transfer fee, 5bp slippage, A-share 100-share lots and T+1.
+
+```bash
+alphalith trade init --account demo --cash 100000
+alphalith trade buy 600519 --qty 100 --account demo
+alphalith trade run 600519 0700.HK --strategy golden_cross_volume --account demo
+alphalith trade run 600519 --strategy analyze         # 7-layer AI council signal
+alphalith trade exits --account demo                  # stop-loss / take-profit
+alphalith trade summary --account demo --json
+alphalith trade kill on                               # kill switch: reject all buys
+alphalith trade config --set max_position_pct=0.2
+```
+
+Risk controls: per-symbol position cap, daily loss cap, kill switch, stop-loss/take-profit,
+strategy trade sizing (`trade_size_pct`). Orders support `market` and `limit` (open/cancel).
+
+For real brokers implement `alphalith.trading.Broker.submit_order` / `cancel_order`, or use
+`WebhookBroker` to POST JSON orders to your own gateway (`--broker-url`, optional `X-Alphalith-Secret`).
+No broker credentials are bundled.
+
+---
+
+## 🌐 Multi-language Docs (v1.0)
+
+Docs live in `alphalith/docs_content/{zh,en,ja}/` and build to a self-contained static site:
+
+```bash
+alphalith docs --output site                 # site/index.html + site/{zh,en,ja}/{index,marketplace,trading}.html
+alphalith docs --lang en --output site-en
+```
+
+---
 
 ## 🔌 LLM Providers
 
@@ -320,6 +386,9 @@ alphalith/
 │   ├── webhook.py       # TradingView webhook receiver (HTTP + SQLite)
 │   ├── telegram.py      # Telegram Bot (long polling + commands + push)
 │   ├── lark.py          # Lark/飞书 Bot (app bot + custom webhook + event server)
+│   ├── marketplace.py   # Strategy marketplace (rule DSL + plugins + install/export/rate)
+│   ├── trading.py       # Paper/live trading engine (orders, fees, T+1, risk, Broker bridge)
+│   ├── docs_site.py     # Multi-language static docs site builder (zh/en/ja)
 │   ├── _aes.py          # Pure-Python AES-256-CBC decrypt for encrypted events
 │   ├── market.py        # 3-market detection + CN name resolver
 │   ├── data.py          # Quote / news / fundamentals provider
@@ -360,8 +429,8 @@ alphalith/
 - ✅ **v0.6** — TradingView Webhook (auto analyze + SQLite + Telegram push) · Telegram Bot (`/analyze` `/compare` `/backtest`)
 - ✅ **v0.7** — Lark / 飞书 Bot (app bot + custom webhook + encrypted event server) · Webhook → Lark/Feishu push · 200 tests
 - ✅ **v0.7.1** — Test suite 200 → 634 (coverage 49% → 97%; lark / telegram / webhook / AES 100%) · 13 bug fixes (import, config deep-copy, SSE hang, CLI shadowing, signal-score data mismatch, HK code mapping, LLM JSON robustness)
-- 📋 **v0.8** — Strategy Marketplace
-- 📋 **v1.0** — Live trading · Community strategies · Multi-language docs
+- ✅ **v0.8** — Strategy Marketplace: rule DSL + plugin strategies · 6 community strategies · install/export/import with SHA-256 · ratings · remote registry
+- ✅ **v1.0** — Paper trading engine (fees, T+1, risk controls, stop-loss/take-profit, strategy execution) · WebhookBroker live bridge · community bundles · zh/en/ja docs site · 691 tests
 
 ---
 

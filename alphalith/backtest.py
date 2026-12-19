@@ -603,15 +603,13 @@ def run_backtest(
         horizon: 决策后第几根 K 线收盘价作为出场点
         decide_fn: 决策函数，签名 (bars_so_far) -> (action, confidence, reason)
                    若为 None，按 strategy 选默认实现
-        strategy: ma_cross | llm（仅当 decide_fn 为 None 时生效）
+        strategy: ma_cross | macd | rsi | bollinger | momentum | reversal | llm，
+                  或策略市场里的 rule / plugin 策略 ID（仅当 decide_fn 为 None 时生效）
     """
     if decide_fn is None:
-        if strategy == "llm":
-            decide_fn = llm_decide_factory()
-        elif strategy in STRATEGIES:
-            decide_fn = STRATEGIES[strategy]
-        else:
-            decide_fn = default_decide
+        # 内置策略 / llm / 策略市场（rule DSL、plugin）统一解析
+        from .marketplace import get_decide_fn
+        decide_fn = get_decide_fn(strategy)
 
     market, normalized = detect_market(symbol)
     bars = load_history(symbol, days=days)

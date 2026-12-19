@@ -38,7 +38,7 @@
 | 单次成本 $0.5+，散户用不起 | 默认 DeepSeek，**单次 < ¥0.07** |
 | A 股 / 港股规则（T+1、整手、印花税）没人管 | 内置完整 **市场规则引擎** |
 | 国外工具全英文，国内用户用不顺手 | 从第一天起就是 **中英双语** |
-| 决策没法落地实盘 | 原生支持 **TradingView Webhook** |
+| 决策没法落地实盘 | **TradingView Webhook** + **模拟盘引擎** + **Broker / WebhookBroker** 实盘桥接 |
 
 ---
 
@@ -164,7 +164,7 @@ alphalith compare 600519 0700.HK NVDA --depth standard  # 每个标的用更深�
 | `signal_score` | A 股资金流信号评分（龙虎榜 / 大宗交易 / 北向 / 解禁 / 板块热点） |
 
 单个标的失败会记入 `errors`，不影响其余标的；默认 `quick` 深度，**不写入**决策日志。
-测试套件已补齐为 634 项测试（`pytest -q`，行覆盖率 97%；lark / telegram / webhook / AES 均 100%）。
+测试套件已补齐为 691 项测试（`pytest -q`，行覆盖率 97%；marketplace / trading / docs 98-99%，lark / telegram / webhook / AES 均 100%）。
 
 ---
 
@@ -258,7 +258,71 @@ alphalith feishu --app-id ... --app-secret ... --receive-id oc_xxxx --test
 
 ---
 
+## 🛒 策略市场（v0.8）
 
+三类策略，均可直接用于 `alphalith backtest --strategy <id>` 与 `alphalith trade run`：
+
+| 类型 | 内容 | 说明 |
+|---|---|---|
+| `builtin` | `ma_cross`、`macd`、`rsi`、`bollinger`、`momentum`、`reversal` | 内置，无需安装 |
+| `rule` | JSON 规则 DSL（`params` + `buy`/`sell` 条件树） | 不执行代码，适合安全分享 |
+| `plugin` | manifest 内嵌 Python `decide(bars)` | 安装前请审阅代码 |
+
+规则 DSL 支持 `all` / `any` / `not`、运算符 `> >= < <= == != between cross_above cross_below`，
+以及指标 `sma ema rsi macd macd_signal macd_hist boll_upper boll_mid boll_lower vol_ratio
+pct_change high_n low_n zscore`。
+
+```bash
+alphalith strategy list                       # 内置 + 6 个社区规则策略 + 远程 + 已安装
+alphalith strategy search 放量 --json
+alphalith strategy info golden_cross_volume
+alphalith strategy install golden_cross_volume
+alphalith strategy export golden_cross_volume --output packs/gcv.json   # alphalith-strategy/1 + SHA-256
+alphalith strategy install --file packs/gcv.json
+alphalith strategy rate golden_cross_volume --stars 5 --comment "稳健"
+alphalith strategy refresh                    # 拉取 ALPHALITH_MARKETPLACE_URL 索引
+```
+
+社区策略以 `alphalith-strategy/1` 打包并带 SHA-256 校验和；评分保存在
+`~/.alphalith/marketplace/ratings.json`；已安装策略位于 `~/.alphalith/marketplace/installed/`。
+
+---
+
+## 💼 模拟实盘交易（v1.0）
+
+默认账户为**模拟盘**（本地 SQLite 记账，不涉及真实资金）。内置费用与规则模型：佣金万三（最低 5 元）、
+A 股卖出印花税 0.05%、过户费 0.001%、5bp 滑点、A 股 100 股整数倍与 T+1。
+
+```bash
+alphalith trade init --account demo --cash 100000
+alphalith trade buy 600519 --qty 100 --account demo
+alphalith trade run 600519 0700.HK --strategy golden_cross_volume --account demo
+alphalith trade run 600519 --strategy analyze         # 7 层 13 节点 AI 委员会信号
+alphalith trade exits --account demo                  # 止损 / 止盈
+alphalith trade summary --account demo --json
+alphalith trade kill on                               # 熔断开关：禁止一切买入
+alphalith trade config --set max_position_pct=0.2
+```
+
+风控：单票仓位上限、单日最大亏损、熔断开关、止损止盈、按 `trade_size_pct` 计算信号下单预算。
+订单支持市价与限价（挂单 / 撤单）。
+
+接入真实券商：实现 `alphalith.trading.Broker.submit_order` / `cancel_order`，或使用
+`WebhookBroker` 把 JSON 订单 POST 到自建网关（`--broker-url`，可选 `X-Alphalith-Secret`）。
+框架不内置任何券商凭证。
+
+---
+
+## 🌐 多语言文档站（v1.0）
+
+文档源文件位于 `alphalith/docs_content/{zh,en,ja}/`，可生成零依赖静态站点：
+
+```bash
+alphalith docs --output site                 # site/index.html + site/{zh,en,ja}/{index,marketplace,trading}.html
+alphalith docs --lang en --output site-en
+```
+
+---
 
 ## 🔌 LLM Providers
 
@@ -313,6 +377,9 @@ alphalith/
 │   ├── webhook.py       # TradingView Webhook 接收服务（HTTP + SQLite）
 │   ├── telegram.py      # Telegram Bot（长轮询 + 指令 + 推送）
 │   ├── lark.py          # Lark/飞书 Bot（应用机器人 + 自定义机器人 + 事件回调）
+│   ├── marketplace.py   # 策略市场（规则 DSL + 插件 + 安装/导出/评分）
+│   ├── trading.py       # 模拟/实盘交易引擎（订单、费用、T+1、风控、Broker 桥接）
+│   ├── docs_site.py     # 多语言静态文档站点生成器（zh/en/ja）
 │   ├── _aes.py          # 纯 Python AES-256-CBC 解密（加密事件）
 │   ├── market.py        # 三市场识别 + 中文名解析
 │   ├── data.py          # 行情/新闻/基本面统一 Provider
@@ -353,8 +420,8 @@ alphalith/
 - ✅ **v0.6** — TradingView Webhook（自动分析 + SQLite + Telegram 推送）· Telegram Bot（`/analyze` `/compare` `/backtest`）
 - ✅ **v0.7** — Lark / 飞书 Bot（应用机器人 + 自定义机器人 + 加密事件回调）· Webhook → Lark/飞书 推送 · 200 项测试
 - ✅ **v0.7.1** — 测试套件 200 → 634（覆盖率 49% → 97%；lark / telegram / webhook / AES 100%）· 修复 13 个真实 bug（相对导入、配置深拷贝、SSE 阻塞、CLI 遮蔽、信号评分字段错配、港股代码映射、LLM JSON 健壮性）
-- 📋 **v0.8** — 策略市场
-- 📋 **v1.0** — 实盘对接 · 社区策略共享 · 多语文档站点
+- ✅ **v0.8** — 策略市场：规则 DSL + 插件策略 · 6 个社区策略 · 打包导入导出（SHA-256 校验）· 评分 · 远程索引
+- ✅ **v1.0** — 模拟实盘引擎（费用、T+1、风控、止损止盈、策略自动下单）· WebhookBroker 实盘桥接 · 社区策略包 · 中/英/日文档站 · 691 项测试
 
 ---
 

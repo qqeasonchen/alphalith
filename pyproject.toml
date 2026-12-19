@@ -1,6 +1,6 @@
 [project]
 name = "alphalith"
-version = "0.7.1"
+version = "1.0.0"
 description = "AI 投研委员会 · 多智能体 LLM 投资决策框架（A股/港股/美股）"
 authors = [{ name = "Alphalith Project" }]
 readme = "README.md"

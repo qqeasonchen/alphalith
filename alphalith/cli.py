@@ -12,6 +12,9 @@ CLI:
   alphalith telegram --token T [--chat-id C] [--once|--test]
   alphalith lark [--domain feishu|lark] [--app-id A --app-secret S] [--test|--message TEXT]
   alphalith feishu [--app-id A --app-secret S] [--webhook-url URL] [--test|--message TEXT]
+  alphalith strategy list|search|info|install|uninstall|export|rate|refresh   (v0.8 策略市场)
+  alphalith trade summary|init|buy|sell|orders|positions|run|exits|kill|config (v1.0 模拟/实盘)
+  alphalith docs [--lang zh|en|ja|all] [--output DIR]                          (v1.0 多语言文档站)
 """
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ from .html_report import (
     render_compare_html as backtest_render_compare_html,
 )
 from .market import UnknownSymbolError
+from .marketplace import MarketplaceError
 from .report import render
 
 
@@ -103,8 +107,8 @@ def main(argv: list[str] | None = None) -> int:
     p_bt.add_argument("--days", type=int, default=90, help="抓多少根日 K（默认 90）")
     p_bt.add_argument("--horizon", type=int, default=5, help="持有窗口（交易日，默认 5）")
     p_bt.add_argument("--strategy", default="ma_cross",
-                     choices=["ma_cross", "macd", "rsi", "bollinger", "momentum", "reversal", "llm"],
-                     help="ma_cross/macd/rsi/bollinger/momentum/reversal=纯技术 / llm=每根 K 线调一次 LLM")
+                     help="内置：ma_cross/macd/rsi/bollinger/momentum/reversal；llm；"
+                          "或策略市场里已安装/内置的规则/插件策略 ID")
     p_bt.add_argument("--json", action="store_true", help="输出 JSON")
     p_bt.add_argument("--html", default=None, metavar="PATH",
                       help="输出单文件 HTML 报告到指定路径（含价格图/资金曲线/买卖点）")
@@ -226,6 +230,44 @@ def main(argv: list[str] | None = None) -> int:
     p_sent = sub.add_parser("sentiment", help="舆情情绪分析")
     p_sent.add_argument("symbol", help="标的代码")
 
+    # ── v0.8.0 新增：策略市场 ──
+    p_st = sub.add_parser("strategy", help="策略市场：浏览/搜索/安装/导出/评分策略")
+    p_st.add_argument("action", nargs="?", default="list",
+                      choices=["list", "search", "info", "install", "uninstall", "export", "rate", "refresh"])
+    p_st.add_argument("target", nargs="?", default=None, help="策略 ID / 搜索关键词")
+    p_st.add_argument("--installed", action="store_true", help="list: 只显示已安装策略")
+    p_st.add_argument("--tag", default="", help="按标签过滤")
+    p_st.add_argument("--source", default="", help="按来源过滤：builtin/community/remote/installed")
+    p_st.add_argument("--file", default=None, help="install: 从导出的策略包文件安装")
+    p_st.add_argument("--output", default=None, help="export: 输出文件路径")
+    p_st.add_argument("--stars", type=int, default=0, help="rate: 1-5 星")
+    p_st.add_argument("--comment", default="", help="rate: 评论")
+    p_st.add_argument("--force", action="store_true", help="install: 覆盖已安装策略")
+    p_st.add_argument("--json", action="store_true", help="输出 JSON")
+
+    # ── v1.0.0 新增：实盘/模拟盘交易 ──
+    p_tr = sub.add_parser("trade", help="实盘/模拟盘交易（默认模拟盘纸面交易）")
+    p_tr.add_argument("action", nargs="?", default="summary",
+                      choices=["init", "summary", "buy", "sell", "orders", "positions", "run", "exits", "kill", "config"])
+    p_tr.add_argument("symbols", nargs="*", help="标的代码（buy/sell/run/kill on|off）")
+    p_tr.add_argument("--account", default="default", help="账户名（默认 default）")
+    p_tr.add_argument("--qty", type=float, default=0, help="数量（buy/sell 必填）")
+    p_tr.add_argument("--price", type=float, default=None, help="指定参考成交价（默认自动取行情）")
+    p_tr.add_argument("--limit", type=float, default=None, help="限价单价格（不填=市价单）")
+    p_tr.add_argument("--strategy", default="ma_cross", help="run 使用：内置/市场策略 ID 或 analyze")
+    p_tr.add_argument("--cash", type=float, default=100000, help="init: 初始资金")
+    p_tr.add_argument("--set", dest="sets", action="append", default=[], help="config: key=value，可多次")
+    p_tr.add_argument("--broker-url", default="", help="通过 WebhookBroker 网关下单（实盘桥接）")
+    p_tr.add_argument("--secret", default="", help="broker 网关密钥（X-Alphalith-Secret）")
+    p_tr.add_argument("--force", action="store_true", help="init: 重置已有账户")
+    p_tr.add_argument("--recent", type=int, default=20, help="orders: 显示最近 N 条（默认 20）")
+    p_tr.add_argument("--json", action="store_true", help="输出 JSON")
+
+    # ── v1.0.0 新增：多语言文档站点 ──
+    p_docs = sub.add_parser("docs", help="生成多语言静态文档站点（zh/en/ja）")
+    p_docs.add_argument("--lang", default="all", help="语言：zh/en/ja/all（默认 all）")
+    p_docs.add_argument("--output", default="alphalith_docs", help="输出目录（默认 alphalith_docs）")
+
     args = parser.parse_args(argv)
 
     if args.cmd == "analyze":
@@ -302,7 +344,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.symbol, days=args.days, horizon=args.horizon,
                 strategy=args.strategy,
             )
-        except UnknownSymbolError as e:
+        except (UnknownSymbolError, MarketplaceError) as e:
             print(f"❌ {e}")
             return 2
         if args.json:
@@ -681,6 +723,293 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as e:
             print(f"❌ 舆情分析失败: {e}")
             return 1
+        return 0
+
+    # ── v0.8.0 策略市场 ──
+    if args.cmd == "strategy":
+        from . import marketplace as mk
+
+        def _strategy_line(m) -> str:
+            r = mk.rating_summary(m.id)
+            stars = f"  ★{r['average']:.1f}({r['count']})" if r["count"] else ""
+            return f"  {m.id:<24} [{m.source:<9}] {m.name} v{m.version} — {m.description}{stars}"
+
+        try:
+            if args.action in ("list", "search"):
+                if args.action == "search":
+                    if not args.target:
+                        print("❌ 请提供搜索关键词")
+                        return 1
+                    items = mk.search(args.target, tag=args.tag, source=args.source)
+                else:
+                    items = mk.search(tag=args.tag, source=args.source)
+                if args.action == "list" and args.installed:
+                    items = [m for m in items if m.source == "installed"]
+                if not items:
+                    print("（暂无策略）" if args.action == "list" else f"（未找到与『{args.target}』匹配的策略）")
+                    return 0
+                if args.json:
+                    print(json.dumps(
+                        [{**m.to_dict(), "source": m.source} for m in items],
+                        ensure_ascii=False, indent=2,
+                    ))
+                else:
+                    for m in items:
+                        print(_strategy_line(m))
+                return 0
+
+            if args.action == "info":
+                if not args.target:
+                    print("❌ 请提供策略 ID")
+                    return 1
+                m = mk.get_manifest(args.target)
+                if m is None:
+                    print(f"❌ 未知策略：{args.target}")
+                    return 1
+                r = mk.rating_summary(m.id)
+                if args.json:
+                    print(json.dumps(
+                        {"manifest": {**m.to_dict(), "source": m.source}, "rating": r},
+                        ensure_ascii=False, indent=2,
+                    ))
+                else:
+                    print(f"\n🧩 {m.name}  (id={m.id}, v{m.version})")
+                    print(f"    类型: {m.kind} / 来源: {m.source} / 作者: {m.author}")
+                    print(f"    描述: {m.description}")
+                    print(f"    标签: {', '.join(m.tags) or '-'}")
+                    if m.builtin:
+                        print(f"    内置实现: {m.builtin}")
+                    if m.params:
+                        print(f"    参数: {json.dumps(m.params, ensure_ascii=False)}")
+                    if m.kind == "rule":
+                        print(f"    规则: {json.dumps(m.rules, ensure_ascii=False)[:300]}")
+                    if m.kind == "plugin":
+                        print(f"    插件代码: {len(m.code)} 字符（执行前请确认来源可信）")
+                    if r["count"]:
+                        print(f"    评分: ★{r['average']:.2f}（{r['count']} 人）")
+                        for c in r["comments"][-3:]:
+                            if c["comment"]:
+                                print(f"      ★{c['stars']} {c['comment']}")
+                return 0
+
+            if args.action == "install":
+                if args.file:
+                    m = mk.install_file(args.file, force=args.force)
+                else:
+                    if not args.target:
+                        print("❌ 请提供策略 ID 或 --file")
+                        return 1
+                    m = mk.install(args.target, force=args.force)
+                print(f"✅ 策略已安装：{m.id}（{m.name}, v{m.version}）")
+                return 0
+
+            if args.action == "uninstall":
+                if not args.target:
+                    print("❌ 请提供策略 ID")
+                    return 1
+                if mk.uninstall(args.target):
+                    print(f"✅ 已卸载：{args.target}")
+                    return 0
+                print(f"❌ 未安装：{args.target}")
+                return 1
+
+            if args.action == "export":
+                if not args.target or not args.output:
+                    print("❌ export 需要策略 ID 和 --output 路径")
+                    return 1
+                p = mk.export_strategy(args.target, args.output)
+                print(f"📦 策略包已导出：{p}")
+                return 0
+
+            if args.action == "rate":
+                if not args.target:
+                    print("❌ 请提供策略 ID")
+                    return 1
+                if args.stars < 1:
+                    print("❌ 请用 --stars 1-5 评分")
+                    return 1
+                r = mk.rate(args.target, args.stars, args.comment)
+                print(f"✅ 已评分：{args.target} 平均 ★{r['average']:.2f}（{r['count']} 人）")
+                return 0
+
+            if args.action == "refresh":
+                items = mk.refresh_registry()
+                print(f"✅ 远程索引已刷新：{len(items)} 个策略")
+                return 0
+        except MarketplaceError as e:
+            print(f"❌ {e}")
+            return 1
+        return 0
+
+    # ── v1.0.0 实盘/模拟盘交易 ──
+    if args.cmd == "trade":
+        from . import trading as tr
+
+        acct = args.account
+
+        def _order_line(o: dict) -> str:
+            icon = {"filled": "✅", "open": "⏳", "rejected": "❌", "cancelled": "🚫"}.get(o["status"], "•")
+            px = f" @ {o['filled_price']:.3f}" if o.get("filled_price") else ""
+            extra = f"  原因：{o['note']}" if o.get("note") else ""
+            return (
+                f"{icon} #{o['id']} {o['side']} {o['symbol']} × {o['quantity']:g}{px} "
+                f"[{o['status']}] 费用 {o['fee']:.2f} 税 {o['tax']:.2f}{extra}"
+            )
+
+        try:
+            if args.action == "init":
+                acc = tr.create_account(acct, args.cash, reset=args.force)
+                print(f"✅ 账户已就绪：{acc['name']}  初始资金 ¥{acc['initial_cash']:,.2f}  现金 ¥{acc['cash']:,.2f}")
+                return 0
+
+            if args.action == "summary":
+                s = tr.account_summary(acct, price_fn=tr.quote_price)
+                if args.json:
+                    print(json.dumps(s, ensure_ascii=False, indent=2, default=str))
+                else:
+                    print(f"\n💼 交易账户：{s['account']}")
+                    print(f"现金: ¥{s['cash']:,.2f}  持仓市值: ¥{s['market_value']:,.2f}  总权益: ¥{s['equity']:,.2f}")
+                    print(f"初始资金: ¥{s['initial_cash']:,.2f}  收益率: {s['total_return_pct']:+.2f}%  "
+                          f"已实现: ¥{s['realized_pnl']:+,.2f}  浮盈: ¥{s['unrealized_pnl']:+,.2f}")
+                    if s["positions"]:
+                        print("─" * 72)
+                        for p in s["positions"]:
+                            print(f"  {p['symbol']:<12} ×{p['quantity']:<8g} 成本 {p['avg_cost']:.3f}  "
+                                  f"现价 {p['price']:.3f}  市值 ¥{p['market_value']:,.2f}  "
+                                  f"浮盈 ¥{p['unrealized_pnl']:+,.2f}")
+                return 0
+
+            if args.action in ("buy", "sell"):
+                if not args.symbols:
+                    print("❌ 请指定标的代码")
+                    return 1
+                if args.qty <= 0:
+                    print("❌ --qty 必填且需大于 0")
+                    return 1
+                symbol = args.symbols[0]
+                order_type = "limit" if args.limit is not None else "market"
+                if args.broker_url:
+                    broker = tr.WebhookBroker(args.broker_url, account=acct, secret=args.secret)
+                    res = broker.submit_order(
+                        symbol, args.action, args.qty, order_type=order_type,
+                        limit_price=args.limit, reason="CLI 手动下单", account=acct,
+                    )
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    elif res.get("ok"):
+                        msg = f" — {res['message']}" if res.get("message") else ""
+                        print(f"✅ 网关已受理：{res.get('order_id', '')} [{res.get('status')}] "
+                              f"成交价 {res.get('filled_price', 0):.3f} 数量 {res.get('filled_qty', 0):g}{msg}")
+                    else:
+                        print(f"❌ 网关下单失败：{res.get('error') or res.get('message')}")
+                    return 0 if res.get("ok") else 1
+                order = tr.place_order(
+                    acct, symbol, args.action, args.qty, price=args.price,
+                    order_type=order_type, limit_price=args.limit, reason="CLI 手动下单",
+                )
+                if args.json:
+                    print(json.dumps(order, ensure_ascii=False, indent=2))
+                else:
+                    print(_order_line(order))
+                return 0 if order["status"] in ("filled", "open") else 1
+
+            if args.action == "orders":
+                orders = tr.get_orders(acct, limit=args.recent)
+                if args.json:
+                    print(json.dumps(orders, ensure_ascii=False, indent=2))
+                else:
+                    if not orders:
+                        print("（暂无订单）")
+                    for o in orders:
+                        print(_order_line(o))
+                return 0
+
+            if args.action == "positions":
+                positions = tr.get_positions(acct, price_fn=tr.quote_price)
+                if args.json:
+                    print(json.dumps(positions, ensure_ascii=False, indent=2))
+                else:
+                    if not positions:
+                        print("（暂无持仓）")
+                    for p in positions:
+                        print(f"  {p['symbol']:<12} ×{p['quantity']:<8g} 可用 {p['available_qty']:g}  "
+                              f"成本 {p['avg_cost']:.3f}  现价 {p['price']:.3f}  "
+                              f"市值 ¥{p['market_value']:,.2f}  浮盈 {p['unrealized_pnl_pct']:+.2f}%")
+                return 0
+
+            if args.action == "run":
+                if not args.symbols:
+                    print("❌ 请至少指定一个标的代码")
+                    return 1
+                results = tr.run_signals(acct, args.symbols, strategy=args.strategy, price_fn=tr.quote_price)
+                if args.json:
+                    print(json.dumps(results, ensure_ascii=False, indent=2, default=str))
+                else:
+                    for r in results:
+                        mark = "✅" if r["executed"] else "•"
+                        line = (f"{mark} {r['symbol']} → {r['action']}（置信 {r['confidence']:.0%}）"
+                                f" {r.get('signal_reason', '')}")
+                        if r["order"]:
+                            line += f"\n    {_order_line(r['order'])}"
+                        elif r.get("reason"):
+                            line += f" — {r['reason']}"
+                        print(line)
+                return 0
+
+            if args.action == "exits":
+                res = tr.check_exits(acct, price_fn=tr.quote_price, auto=True)
+                if args.json:
+                    print(json.dumps(res, ensure_ascii=False, indent=2, default=str))
+                elif not res:
+                    print("（未触发止损/止盈）")
+                else:
+                    for e in res:
+                        print(f"{'✅' if e['executed'] else '⚠️'} {e['symbol']} {e['trigger']} "
+                              f"盈亏 {e['pnl_pct']:+.2f}% 数量 {e['quantity']:g} {e.get('reason', '')}")
+                return 0
+
+            if args.action == "kill":
+                state = args.symbols[0].lower() if args.symbols else "on"
+                on = state not in ("off", "false", "0", "no")
+                cfg = tr.set_config(kill_switch=on)
+                print(f"🛑 熔断开关：{'开启（禁止买入）' if cfg['kill_switch'] else '关闭（允许买入）'}")
+                return 0
+
+            if args.action == "config":
+                if args.sets:
+                    updates: dict = {}
+                    for item in args.sets:
+                        if "=" not in item:
+                            print(f"❌ 配置格式应为 key=value：{item}")
+                            return 1
+                        k, v = item.split("=", 1)
+                        updates[k.strip()] = v.strip()
+                    cfg = tr.set_config(**updates)
+                else:
+                    cfg = tr.get_config()
+                if args.json:
+                    print(json.dumps(cfg, ensure_ascii=False, indent=2))
+                else:
+                    for k, v in cfg.items():
+                        print(f"  {k:<22} {v}")
+                return 0
+        except (ValueError, MarketplaceError, UnknownSymbolError) as e:
+            print(f"❌ {e}")
+            return 1
+        return 0
+
+    # ── v1.0.0 多语言文档站点 ──
+    if args.cmd == "docs":
+        from .docs_site import available_langs, build_site
+        langs = None if args.lang == "all" else [x.strip() for x in args.lang.split(",") if x.strip()]
+        try:
+            files = build_site(args.output, langs=langs)
+        except (ValueError, FileNotFoundError) as e:
+            print(f"❌ {e}")
+            return 1
+        print(f"📚 文档站点已生成：{len(files)} 个文件 → {args.output}/")
+        for l in (langs or available_langs()):
+            print(f"   - {args.output}/{l}/index.html")
         return 0
 
     return 1
