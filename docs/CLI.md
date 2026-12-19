@@ -162,6 +162,12 @@ alphalith webhook --telegram-token $TG_TOKEN --telegram-chat-id $TG_CHAT --persi
 | `--persist` | 关 | 自动分析产生的 Decision 写入决策日志 |
 | `--telegram-token` | `$TELEGRAM_BOT_TOKEN` | 配置后告警推送到 Telegram |
 | `--telegram-chat-id` | `$TELEGRAM_CHAT_ID` | Telegram 推送目标 |
+| `--lark-webhook-url` | `$LARK_WEBHOOK_URL` / `$FEISHU_WEBHOOK_URL` | Lark/飞书自定义机器人 webhook（群机器人） |
+| `--lark-webhook-secret` | `$LARK_WEBHOOK_SECRET` / `$FEISHU_WEBHOOK_SECRET` | 自定义机器人签名密钥（可选） |
+| `--lark-app-id` | `$LARK_APP_ID` / `$FEISHU_APP_ID` | 应用机器人 App ID（与 secret + receive-id 配合） |
+| `--lark-app-secret` | `$LARK_APP_SECRET` / `$FEISHU_APP_SECRET` | 应用机器人 App Secret |
+| `--lark-receive-id` | `$LARK_RECEIVE_ID` / `$FEISHU_RECEIVE_ID` | 应用机器人推送目标（`oc_` / `ou_` / 邮箱） |
+| `--lark-domain` | `feishu` | 区域域名：`feishu`（飞书）/ `lark`（Lark 国际版） |
 
 端点与负载：
 
@@ -203,4 +209,67 @@ Bot 指令：
 | `/compare <标的1> <标的2> ...` | 跨市场对比（quick 深度） |
 | `/backtest <标的> [策略]` | 策略回测（默认 ma_cross） |
 | `/id` | 返回当前 chat id（用于配置白名单） |
+| `/help` / `/start` | 指令帮助 |
+
+---
+
+## `lark` / `feishu` — Lark / 飞书 Bot（v0.7）
+
+同一模块 `alphalith/lark.py` 同时支持两个区域：
+
+| 命令 | 默认区域 | API Base |
+|---|---|---|
+| `alphalith feishu` | 中国飞书 | `https://open.feishu.cn/open-apis` |
+| `alphalith lark` | 国际版 Lark | `https://open.larksuite.com/open-apis` |
+
+可用 `--domain feishu|lark`（或 `LARK_DOMAIN` / `FEISHU_DOMAIN`）显式覆盖。
+
+```bash
+# 应用机器人：启动事件回调服务（接收指令）
+alphalith feishu --app-id $FEISHU_APP_ID --app-secret $FEISHU_APP_SECRET \
+  --verification-token $FEISHU_VERIFICATION_TOKEN --encrypt-key $FEISHU_ENCRYPT_KEY \
+  --port 8788 [--card]
+
+# 自定义机器人：仅出站推送
+alphalith feishu --webhook-url https://open.feishu.cn/open-apis/bot/v2/hook/xxxx \
+  [--webhook-secret $FEISHU_WEBHOOK_SECRET] --test
+alphalith lark --webhook-url https://open.larksuite.com/open-apis/bot/v2/hook/xxxx \
+  --message "hello"
+
+# 应用机器人：主动推送到指定会话 / 用户
+alphalith feishu --app-id ... --app-secret ... --receive-id oc_xxxx --test
+```
+
+参数：
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--domain` | 按命令（`lark`→lark，`feishu`→feishu） | `feishu` 或 `lark` |
+| `--app-id` | `$LARK_APP_ID` / `$FEISHU_APP_ID` | 应用 App ID |
+| `--app-secret` | `$LARK_APP_SECRET` / `$FEISHU_APP_SECRET` | 应用 App Secret |
+| `--receive-id` | `$LARK_RECEIVE_ID` / `$FEISHU_RECEIVE_ID` | 推送目标：`oc_`→chat_id、`ou_`→open_id、`on_`→union_id、含 `@`→email |
+| `--receive-id-type` | 自动判断 | 显式指定 `chat_id` / `open_id` / `union_id` / `user_id` / `email` |
+| `--webhook-url` | `$LARK_WEBHOOK_URL` / `$FEISHU_WEBHOOK_URL` | 自定义机器人 webhook（无需 app 凭证） |
+| `--webhook-secret` | `$LARK_WEBHOOK_SECRET` / `$FEISHU_WEBHOOK_SECRET` | 自定义机器人签名密钥 |
+| `--verification-token` | `$LARK_VERIFICATION_TOKEN` / `$FEISHU_VERIFICATION_TOKEN` | 事件订阅 Verification Token |
+| `--encrypt-key` | `$LARK_ENCRYPT_KEY` / `$FEISHU_ENCRYPT_KEY` | 事件订阅 Encrypt Key（开启加密时填写） |
+| `--host` / `--port` | `127.0.0.1` / `8788` | 事件回调监听地址与端口 |
+| `--card` | 关 | 指令回复使用交互卡片（`interactive`） |
+| `--test` | 关 | 发送测试消息后退出 |
+| `--message TEXT` | 无 | 推送一条自定义消息后退出 |
+
+事件回调（配置 `--app-id`/`--app-secret` 后默认启动）：
+
+- 请求地址：`POST /lark/events`（别名 `/feishu/events`、`/events`、`/lark/event`、`/feishu/event`、`/webhook/lark`、`/webhook/feishu`）
+- 健康检查：`GET /health`
+- 开放平台配置：事件与回调 → 请求地址填 `http://<host>:8788/lark/events`，订阅 `im.message.receive_v1`
+- 支持 `url_verification` challenge、`verification_token` 校验、`X-Lark-Signature` 签名校验、AES-256-CBC 加密事件解密
+- 先 200 应答再后台线程分析，`message_id` 去重；忽略机器人自身消息；指令与 Telegram 一致：
+
+| 指令 | 说明 |
+|---|---|
+| `/analyze <标的> [quick\|standard\|deep]` | 7 层 13 节点投研分析 |
+| `/compare <标的1> <标的2> ...` | 跨市场对比 |
+| `/backtest <标的> [策略]` | 策略回测 |
+| `/id` | 返回当前 chat id |
 | `/help` / `/start` | 指令帮助 |

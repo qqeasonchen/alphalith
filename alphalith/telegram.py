@@ -243,14 +243,17 @@ def parse_command(text: str) -> tuple[str, list[str]]:
     return cmd, parts[1:]
 
 
-def handle_message(text: str, chat_id: str = "") -> str:
-    """同步处理一条文本消息，返回回复文本（纯逻辑，便于测试）。"""
+def handle_message(text: str, chat_id: str = "", *, help_text: str = HELP_TEXT) -> str:
+    """同步处理一条文本消息，返回回复文本（纯逻辑，便于测试）。
+
+    help_text 允许其他平台（如 Lark/飞书）复用同一套指令引擎、只替换帮助文案。
+    """
     cmd, args = parse_command(text)
     if not cmd:
         return "发送 /help 查看可用指令。"
 
     if cmd in ("start", "help"):
-        return HELP_TEXT
+        return help_text
 
     if cmd == "id":
         return f"🆔 当前 chat id：{chat_id or '未知'}"

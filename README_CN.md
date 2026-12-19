@@ -164,7 +164,7 @@ alphalith compare 600519 0700.HK NVDA --depth standard  # 每个标的用更深�
 | `signal_score` | A 股资金流信号评分（龙虎榜 / 大宗交易 / 北向 / 解禁 / 板块热点） |
 
 单个标的失败会记入 `errors`，不影响其余标的；默认 `quick` 深度，**不写入**决策日志。
-测试套件已补齐为 159 项离线测试（`pytest -q`）。
+测试套件已补齐为 200 项离线测试（`pytest -q`）。
 
 ---
 
@@ -200,7 +200,7 @@ http://<你的主机>:8787/webhook/tradingview?secret=my-pass
 | 鉴权 | `?secret=` / `X-Webhook-Secret` 请求头 / JSON `secret` 字段（`--secret` 开启） |
 | 自动分析 | 默认触发 `analyze(symbol, depth=quick)`，`--no-analyze` 关闭 |
 | 落库 | 全部告警写入 `~/.alphalith/webhook.db`，`GET /alerts?secret=...&limit=20` 查询 |
-| Telegram 推送 | 配置 token + chat id 后自动推送「告警 + 委员会结论」 |
+| 推送渠道 | Telegram（token + chat id）和/或 Lark/飞书（`--lark-webhook-url`，或应用凭证 + `--lark-receive-id`） |
 | 端点 | `POST /webhook/tradingview`、`GET /health`、`GET /alerts` |
 
 ### Telegram Bot
@@ -213,6 +213,48 @@ alphalith telegram --token $TELEGRAM_BOT_TOKEN --test   # 发送连通性测试
 指令：`/analyze <标的> [quick|standard|deep]`、`/compare <标的1> <标的2> ...`、
 `/backtest <标的> [策略]`、`/id`、`/help`。长轮询实现，无需公网 IP / 域名。
 `--chat-id`（逗号分隔）可限制只响应指定会话，留空表示响应所有人。
+
+### Lark / 飞书 Bot（v0.7）
+
+同一份代码覆盖两个区域：`--domain feishu`（中国飞书，`open.feishu.cn`）与
+`--domain lark`（国际版 Lark，`open.larksuite.com`）。两个命令共用同一组参数：
+`alphalith feishu` 默认飞书域名，`alphalith lark` 默认国际版域名。
+
+```bash
+# 1) 应用机器人：事件订阅回调服务（接收 /analyze /compare /backtest /id /help）
+alphalith feishu --app-id $FEISHU_APP_ID --app-secret $FEISHU_APP_SECRET \
+  --verification-token $FEISHU_VERIFICATION_TOKEN --encrypt-key $FEISHU_ENCRYPT_KEY \
+  --port 8788 [--card]
+
+# 2) 自定义机器人 webhook：仅出站推送，无需应用凭证
+alphalith feishu --webhook-url https://open.feishu.cn/open-apis/bot/v2/hook/xxxx \
+  [--webhook-secret $FEISHU_WEBHOOK_SECRET] --test
+alphalith lark --webhook-url https://open.larksuite.com/open-apis/bot/v2/hook/xxxx \
+  --message "Alphalith 告警测试"
+
+# 3) 应用机器人主动推送到会话 / 个人
+alphalith feishu --app-id ... --app-secret ... --receive-id oc_xxxx --test
+```
+
+方式 1 需在开放平台「事件与回调 → 请求地址」填入
+`http://<你的主机>:8788/lark/events`（别名 `/feishu/events`、`/events`），
+订阅 `im.message.receive_v1`，并为应用开通消息权限（`im:message`、
+`im:message:send_as_bot`）。
+
+| 能力 | 说明 |
+|---|---|
+| 鉴权 | `/auth/v3/tenant_access_token/internal` 获取并缓存 token（到期前约 5 分钟刷新），遇到失效码自动强刷并重试一次 |
+| 发送 | `POST /im/v1/messages?receive_id_type=…`，支持 `chat_id`（`oc_`）/`open_id`（`ou_`）/`union_id`（`on_`）/邮箱 自动识别；`--card` 可选交互卡片 |
+| 自定义机器人 | 群 webhook `bot/v2/hook/...`，可选 HMAC-SHA256 签名（`--webhook-secret`），支持文本与卡片 |
+| 事件校验 | `url_verification` challenge、`verification_token` 校验；配置 `--encrypt-key` 时校验 `X-Lark-Signature` + 时间戳/随机数 |
+| 事件解密 | AES-256-CBC，`key=SHA256(encrypt_key)`、`iv=key[:16]`、PKCS#7，纯 Python 实现，无第三方加密依赖 |
+| 接收事件 | `im.message.receive_v1`（兼容 v2.0 / v1.0 负载）、`text` 与富文本 `post`、去除 `@_user_N` 提及、忽略机器人自身消息 |
+| 投递机制 | 回调先立即 200 应答，后台线程分析并回复；按 `message_id` 去重；`GET /health` 暴露统计 |
+| 环境变量 | `FEISHU_APP_ID` / `LARK_APP_ID`、`…_APP_SECRET`、`…_RECEIVE_ID`、`…_WEBHOOK_URL`、`…_WEBHOOK_SECRET`、`…_VERIFICATION_TOKEN`、`…_ENCRYPT_KEY`、`LARK_DOMAIN` |
+
+`alphalith webhook`（TradingView）除 Telegram 外，也可同时推送 Lark/飞书：
+`--lark-webhook-url`（+ `--lark-webhook-secret`），或
+`--lark-app-id` / `--lark-app-secret` / `--lark-receive-id`（+ `--lark-domain`）。
 
 ---
 
@@ -270,6 +312,8 @@ alphalith/
 │   ├── comparison.py    # 跨市场 compare() + Markdown/HTML 渲染
 │   ├── webhook.py       # TradingView Webhook 接收服务（HTTP + SQLite）
 │   ├── telegram.py      # Telegram Bot（长轮询 + 指令 + 推送）
+│   ├── lark.py          # Lark/飞书 Bot（应用机器人 + 自定义机器人 + 事件回调）
+│   ├── _aes.py          # 纯 Python AES-256-CBC 解密（加密事件）
 │   ├── market.py        # 三市场识别 + 中文名解析
 │   ├── data.py          # 行情/新闻/基本面统一 Provider
 │   ├── rules.py         # A/HK/US 三市场规则引擎
@@ -306,8 +350,9 @@ alphalith/
 - ✅ **v0.3** — 自选股管理 · 持仓追踪 · 舆情情绪分析 · 预警通知 · 自定义数据源
 - ✅ **v0.4.1** — 形势摘要 + 中立风控（7 层 13 节点）· 火山方舟 · 雪球/Reddit 情绪 · JSON 解析加固
 - ✅ **v0.5** — 跨市场 `compare`（表格 / JSON / HTML）· 离线测试套件（94 项）· 补齐 Apache-2.0 LICENSE
-- ✅ **v0.6** — TradingView Webhook（自动分析 + SQLite + Telegram 推送）· Telegram Bot（`/analyze` `/compare` `/backtest`）· 159 项测试
-- 📋 **v0.7** — 策略市场 · 飞书/Lark Bot
+- ✅ **v0.6** — TradingView Webhook（自动分析 + SQLite + Telegram 推送）· Telegram Bot（`/analyze` `/compare` `/backtest`）
+- ✅ **v0.7** — Lark / 飞书 Bot（应用机器人 + 自定义机器人 + 加密事件回调）· Webhook → Lark/飞书 推送 · 200 项测试
+- 📋 **v0.8** — 策略市场
 - 📋 **v1.0** — 实盘对接 · 社区策略共享 · 多语文档站点
 
 ---

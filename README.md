@@ -166,7 +166,7 @@ What it compares (all percentage / normalized so they are cross-market comparabl
 | `signal_score` | A-share capital-flow composite score (dragon-tiger list / block trades / northbound / unlock / hot sectors) |
 
 Single-symbol failures are isolated into `errors` and never block the rest. Default depth is `quick`;
-results are **not** written to the decision journal. 159 offline tests cover the ranking formula,
+results are **not** written to the decision journal. 200 offline tests cover the ranking formula,
 error isolation, renderers, CLI and the 7-layer pipeline (`pytest -q`).
 
 ---
@@ -203,7 +203,7 @@ Plain-text alerts also work (`NASDAQ:NVDA buy @ 145.2`). Behaviour:
 | Auth | `?secret=` query, `X-Webhook-Secret` header, or JSON `secret` field (optional; `--secret` enables) |
 | Auto analysis | Runs `analyze(symbol, depth=quick)` by default (`--no-analyze` to disable) |
 | Storage | Every alert persisted to `~/.alphalith/webhook.db`; `GET /alerts?secret=...&limit=20` |
-| Telegram push | If token + chat id configured, pushes alert + council verdict |
+| Push channels | Telegram (token + chat id) and/or Lark/Feishu (`--lark-webhook-url`, or app credentials + `--lark-receive-id`) |
 | Endpoints | `POST /webhook/tradingview`, `GET /health`, `GET /alerts` |
 
 ### Telegram Bot
@@ -216,6 +216,50 @@ alphalith telegram --token $TELEGRAM_BOT_TOKEN --test   # send connectivity test
 Commands: `/analyze <symbol> [quick|standard|deep]`, `/compare <s1> <s2> ...`,
 `/backtest <symbol> [strategy]`, `/id`, `/help`. Long-polling, no public IP required.
 `--chat-id` (comma-separated) whitelists chats; omit it to answer anyone.
+
+### Lark / 飞书 Bot (v0.7)
+
+One module serves both regions — `--domain feishu` (中国飞书, `open.feishu.cn`) and
+`--domain lark` (international Lark, `open.larksuite.com`). Two commands share the
+same flags: `alphalith feishu` defaults to the Feishu domain, `alphalith lark`
+defaults to the international Lark domain.
+
+```bash
+# 1) App bot: event subscription server (receives /analyze /compare /backtest /id /help)
+alphalith feishu --app-id $FEISHU_APP_ID --app-secret $FEISHU_APP_SECRET \
+  --verification-token $FEISHU_VERIFICATION_TOKEN --encrypt-key $FEISHU_ENCRYPT_KEY \
+  --port 8788 [--card]
+
+# 2) Outbound-only via a group custom bot webhook (no app credentials needed)
+alphalith feishu --webhook-url https://open.feishu.cn/open-apis/bot/v2/hook/xxxx \
+  [--webhook-secret $FEISHU_WEBHOOK_SECRET] --test
+alphalith lark --webhook-url https://open.larksuite.com/open-apis/bot/v2/hook/xxxx \
+  --message "Alphalith alert test"
+
+# 3) App bot push to a chat / user
+alphalith feishu --app-id ... --app-secret ... --receive-id oc_xxxx --test
+```
+
+For mode 1, set the callback URL in the open platform console
+(**Events & Callbacks → Request URL**) to `http://<your-host>:8788/lark/events`
+(aliases: `/feishu/events`, `/events`), subscribe to `im.message.receive_v1`,
+and make sure the app has message permissions (`im:message`,
+`im:message:send_as_bot`).
+
+| Capability | Detail |
+|---|---|
+| Auth | `tenant_access_token` fetched from `/auth/v3/tenant_access_token/internal`, cached until ~5 min before expiry, auto-refreshed once on invalid-token codes |
+| Send | `POST /im/v1/messages?receive_id_type=…` — `chat_id` (`oc_`), `open_id` (`ou_`), `union_id` (`on_`), `email` auto-detected; optional interactive cards (`--card`) |
+| Custom bot | Group webhook `bot/v2/hook/...`, optional HMAC-SHA256 signature (`--webhook-secret`); text or interactive card |
+| Event verification | `url_verification` challenge, `verification_token` check (`X-Lark-Signature` + `X-Lark-Request-Timestamp`/`Nonce` when `--encrypt-key` is set) |
+| Event decryption | AES-256-CBC, `key=SHA256(encrypt_key)`, `iv=key[:16]`, PKCS#7 — pure-Python implementation, no third-party crypto dependency |
+| Events accepted | `im.message.receive_v1` (v2.0 & v1.0 payloads), `text` and rich-text `post` messages, `@_user_N` mentions stripped, bot-sent messages ignored |
+| Delivery | Callback always ACKs immediately, analysis runs in a background thread; duplicate `message_id`s are deduped; `GET /health` exposes stats |
+| Env vars | `FEISHU_APP_ID` / `LARK_APP_ID`, `…_APP_SECRET`, `…_RECEIVE_ID`, `…_WEBHOOK_URL`, `…_WEBHOOK_SECRET`, `…_VERIFICATION_TOKEN`, `…_ENCRYPT_KEY`, `LARK_DOMAIN` |
+
+`alphalith webhook` (TradingView) can push alerts to Lark/飞书 in addition to
+Telegram: `--lark-webhook-url` (+ `--lark-webhook-secret`), or
+`--lark-app-id` / `--lark-app-secret` / `--lark-receive-id` (+ `--lark-domain`).
 
 ---
 
@@ -275,6 +319,8 @@ alphalith/
 │   ├── comparison.py    # Cross-market compare() + Markdown/HTML renderers
 │   ├── webhook.py       # TradingView webhook receiver (HTTP + SQLite)
 │   ├── telegram.py      # Telegram Bot (long polling + commands + push)
+│   ├── lark.py          # Lark/飞书 Bot (app bot + custom webhook + event server)
+│   ├── _aes.py          # Pure-Python AES-256-CBC decrypt for encrypted events
 │   ├── market.py        # 3-market detection + CN name resolver
 │   ├── data.py          # Quote / news / fundamentals provider
 │   ├── rules.py         # A/HK/US market rule engine
@@ -311,8 +357,9 @@ alphalith/
 - ✅ **v0.3** — Watchlist · Portfolio Tracker · Sentiment Analysis · Alerts · Custom Data Sources
 - ✅ **v0.4.1** — Situation Summariser + Neutral Risk Review (7层13节点) · Volcano Engine · 雪球/Reddit sentiment · Robust JSON parsing
 - ✅ **v0.5** — Cross-market `compare` (table / JSON / HTML) · Offline test suite (94 tests) · Apache-2.0 LICENSE file
-- ✅ **v0.6** — TradingView Webhook (auto analyze + SQLite + Telegram push) · Telegram Bot (`/analyze` `/compare` `/backtest`) · 159 tests
-- 📋 **v0.7** — Strategy Marketplace · Lark/飞书 Bot
+- ✅ **v0.6** — TradingView Webhook (auto analyze + SQLite + Telegram push) · Telegram Bot (`/analyze` `/compare` `/backtest`)
+- ✅ **v0.7** — Lark / 飞书 Bot (app bot + custom webhook + encrypted event server) · Webhook → Lark/Feishu push · 200 tests
+- 📋 **v0.8** — Strategy Marketplace
 - 📋 **v1.0** — Live trading · Community strategies · Multi-language docs
 
 ---

@@ -10,6 +10,8 @@ CLI:
   alphalith gui [--port PORT]
   alphalith webhook [--host H] [--port P] [--secret S] [--no-analyze]
   alphalith telegram --token T [--chat-id C] [--once|--test]
+  alphalith lark [--domain feishu|lark] [--app-id A --app-secret S] [--test|--message TEXT]
+  alphalith feishu [--app-id A --app-secret S] [--webhook-url URL] [--test|--message TEXT]
 """
 from __future__ import annotations
 
@@ -140,6 +142,23 @@ def main(argv: list[str] | None = None) -> int:
                       help="Telegram Bot Token（配置后告警推送到 Telegram）")
     p_wh.add_argument("--telegram-chat-id", default=os.getenv("TELEGRAM_CHAT_ID", ""),
                       help="Telegram 推送目标 chat id")
+    p_wh.add_argument("--lark-webhook-url",
+                      default=os.getenv("LARK_WEBHOOK_URL") or os.getenv("FEISHU_WEBHOOK_URL", ""),
+                      help="Lark/飞书自定义机器人 webhook（配置后告警同步推送）")
+    p_wh.add_argument("--lark-webhook-secret",
+                      default=os.getenv("LARK_WEBHOOK_SECRET") or os.getenv("FEISHU_WEBHOOK_SECRET", ""),
+                      help="Lark/飞书自定义机器人签名密钥")
+    p_wh.add_argument("--lark-app-id",
+                      default=os.getenv("LARK_APP_ID") or os.getenv("FEISHU_APP_ID", ""),
+                      help="Lark/飞书应用 App ID（配合 secret + receive-id 推送）")
+    p_wh.add_argument("--lark-app-secret",
+                      default=os.getenv("LARK_APP_SECRET") or os.getenv("FEISHU_APP_SECRET", ""),
+                      help="Lark/飞书应用 App Secret")
+    p_wh.add_argument("--lark-receive-id",
+                      default=os.getenv("LARK_RECEIVE_ID") or os.getenv("FEISHU_RECEIVE_ID", ""),
+                      help="Lark/飞书应用机器人推送目标（oc_xxx / ou_xxx / 邮箱）")
+    p_wh.add_argument("--lark-domain", default=os.getenv("LARK_DOMAIN") or os.getenv("FEISHU_DOMAIN", "feishu"),
+                      choices=["feishu", "lark"], help="Lark/飞书区域域名（默认 feishu）")
 
     p_tg = sub.add_parser("telegram", help="启动 Telegram Bot（长轮询指令）")
     p_tg.add_argument("--token", default=os.getenv("TELEGRAM_BOT_TOKEN", ""),
@@ -148,6 +167,42 @@ def main(argv: list[str] | None = None) -> int:
                       help="允许的 chat id（多个逗号分隔；留空=响应所有人）")
     p_tg.add_argument("--once", action="store_true", help="只处理一轮待办更新后退出")
     p_tg.add_argument("--test", action="store_true", help="发送一条测试消息后退出")
+
+    # ── v0.7.0 新增：Lark / 飞书 Bot ──
+    def _add_lark_args(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--domain", choices=["feishu", "lark"], default=None,
+                       help="区域域名：feishu=飞书(open.feishu.cn)，lark=Lark(open.larksuite.com)")
+        p.add_argument("--app-id", default=os.getenv("LARK_APP_ID") or os.getenv("FEISHU_APP_ID", ""),
+                       help="应用 App ID（也可用 LARK_APP_ID / FEISHU_APP_ID）")
+        p.add_argument("--app-secret", default=os.getenv("LARK_APP_SECRET") or os.getenv("FEISHU_APP_SECRET", ""),
+                       help="应用 App Secret")
+        p.add_argument("--receive-id", default=os.getenv("LARK_RECEIVE_ID") or os.getenv("FEISHU_RECEIVE_ID", ""),
+                       help="推送目标：chat_id(oc_xxx) / open_id(ou_xxx) / user_id / 邮箱")
+        p.add_argument("--receive-id-type", default=os.getenv("LARK_RECEIVE_ID_TYPE") or os.getenv("FEISHU_RECEIVE_ID_TYPE", ""),
+                       choices=["", "chat_id", "open_id", "union_id", "user_id", "email"],
+                       help="接收方 ID 类型（默认按前缀自动判断）")
+        p.add_argument("--webhook-url",
+                       default=os.getenv("LARK_WEBHOOK_URL") or os.getenv("FEISHU_WEBHOOK_URL", ""),
+                       help="自定义机器人 webhook 地址（无需 app 凭证，仅出站推送）")
+        p.add_argument("--webhook-secret",
+                       default=os.getenv("LARK_WEBHOOK_SECRET") or os.getenv("FEISHU_WEBHOOK_SECRET", ""),
+                       help="自定义机器人签名密钥（可选）")
+        p.add_argument("--verification-token",
+                       default=os.getenv("LARK_VERIFICATION_TOKEN") or os.getenv("FEISHU_VERIFICATION_TOKEN", ""),
+                       help="事件订阅 Verification Token（校验回调来源）")
+        p.add_argument("--encrypt-key",
+                       default=os.getenv("LARK_ENCRYPT_KEY") or os.getenv("FEISHU_ENCRYPT_KEY", ""),
+                       help="事件订阅 Encrypt Key（开启事件加密时填写）")
+        p.add_argument("--host", default="127.0.0.1", help="事件回调监听地址（默认 127.0.0.1）")
+        p.add_argument("--port", type=int, default=8788, help="事件回调监听端口（默认 8788）")
+        p.add_argument("--card", action="store_true", help="指令回复使用交互卡片（默认纯文本）")
+        p.add_argument("--test", action="store_true", help="发送一条测试消息后退出")
+        p.add_argument("--message", default=None, help="推送一条自定义文本消息后退出")
+
+    p_lk = sub.add_parser("lark", help="Lark（国际版）/ 飞书 Bot：消息指令 + 推送")
+    _add_lark_args(p_lk)
+    p_fs = sub.add_parser("feishu", help="飞书 Bot（中国版，用法同 lark 命令）")
+    _add_lark_args(p_fs)
 
     # ── v0.3.0 新增 ──
     p_wl = sub.add_parser("watchlist", help="管理自选股/观察列表")
@@ -366,6 +421,12 @@ def main(argv: list[str] | None = None) -> int:
             persist=args.persist,
             telegram_token=args.telegram_token,
             telegram_chat_id=args.telegram_chat_id,
+            lark_webhook_url=args.lark_webhook_url,
+            lark_webhook_secret=args.lark_webhook_secret,
+            lark_app_id=args.lark_app_id,
+            lark_app_secret=args.lark_app_secret,
+            lark_receive_id=args.lark_receive_id,
+            lark_domain=args.lark_domain,
         )
         server, _thread = run_webhook_server(cfg)
         host, port = server.server_address[:2]
@@ -375,6 +436,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"   Secret 校验：{'开启' if cfg.secret else '关闭（建议加 --secret）'}")
         print(f"   自动分析：{'开启 · ' + cfg.depth if cfg.analyze else '关闭'}")
         print(f"   Telegram 推送：{'开启' if (cfg.telegram_token and cfg.telegram_chat_id) else '关闭'}")
+        _lark_on = bool(cfg.lark_webhook_url) or bool(
+            cfg.lark_app_id and cfg.lark_app_secret and cfg.lark_receive_id
+        )
+        print(f"   Lark/飞书 推送：{'开启' if _lark_on else '关闭'}")
         print("   按 Ctrl+C 停止")
         try:
             while True:
@@ -435,6 +500,74 @@ def main(argv: list[str] | None = None) -> int:
             poller.poll_forever()
         except KeyboardInterrupt:
             print("\n  收到中断信号，已停止。")
+        return 0
+
+    # ── v0.7.0 新增：Lark / 飞书 Bot ──
+    if args.cmd in ("lark", "feishu"):
+        from .lark import (
+            DOMAIN_LABELS, LarkBot, LarkConfig, LarkError, run_lark_event_server,
+        )
+        default_domain = "feishu" if args.cmd == "feishu" else "lark"
+        domain = args.domain or os.getenv("LARK_DOMAIN") or os.getenv("FEISHU_DOMAIN") or default_domain
+        cfg = LarkConfig(
+            app_id=(args.app_id or "").strip(),
+            app_secret=(args.app_secret or "").strip(),
+            domain=domain,
+            receive_id=(args.receive_id or "").strip(),
+            receive_id_type=args.receive_id_type or "",
+            verification_token=(args.verification_token or "").strip(),
+            encrypt_key=(args.encrypt_key or "").strip(),
+            webhook_url=(args.webhook_url or "").strip(),
+            webhook_secret=(args.webhook_secret or "").strip(),
+            host=args.host,
+            port=args.port,
+            use_card=bool(args.card),
+        )
+        bot = LarkBot(cfg)
+        label = DOMAIN_LABELS.get(domain, domain)
+
+        if args.test:
+            try:
+                bot.send("✅ Alphalith · 慧投 Lark / 飞书 Bot 已连接。发送 /help 查看指令。")
+            except LarkError as e:
+                print(f"❌ 发送失败：{e}")
+                return 1
+            print(f"✅ 测试消息已发送（{label}）")
+            return 0
+
+        if args.message is not None:
+            try:
+                bot.send(args.message)
+            except LarkError as e:
+                print(f"❌ 发送失败：{e}")
+                return 1
+            print(f"✅ 消息已发送（{label}）")
+            return 0
+
+        if not (cfg.app_id and cfg.app_secret):
+            if cfg.webhook_url:
+                print("❌ 当前仅配置了自定义机器人 webhook（只能出站推送）。")
+                print('   用 --test 或 --message "..." 推送；要接收指令请配置 --app-id/--app-secret。')
+            else:
+                print("❌ 缺少 Lark/飞书应用凭证：需要 --app-id 和 --app-secret（或 --webhook-url 仅推送）")
+            return 2
+
+        server, _thread = run_lark_event_server(cfg, bot=bot)
+        host, port = server.server_address[:2]
+        print(f"🤖 Alphalith · 慧投 {label} Bot 事件服务已启动：http://{host}:{port}/lark/events")
+        print("   在开放平台「事件与回调」把请求地址设为上面的 URL，并订阅 im.message.receive_v1")
+        print(f"   Verification Token：{'已配置' if cfg.verification_token else '未配置（建议配置）'}")
+        print(f"   事件加密：{'已开启（AES-256-CBC + 签名校验）' if cfg.encrypt_key else '未开启'}")
+        print(f"   健康检查：http://{host}:{port}/health")
+        print("   指令：/analyze /compare /backtest /id /help（按 Ctrl+C 停止）")
+        try:
+            while True:
+                import time as _time
+                _time.sleep(1)
+        except KeyboardInterrupt:
+            print("\n  收到中断信号，正在停止...")
+            server.shutdown()
+            server.server_close()
         return 0
 
     # ── v0.3.0 新增 ──

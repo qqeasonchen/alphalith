@@ -109,6 +109,13 @@ class WebhookConfig:
     persist: bool = False
     telegram_token: str = ""
     telegram_chat_id: str = ""
+    # v0.7: Lark / 飞书 推送（自定义机器人 webhook 或应用机器人）
+    lark_webhook_url: str = ""
+    lark_webhook_secret: str = ""
+    lark_app_id: str = ""
+    lark_app_secret: str = ""
+    lark_receive_id: str = ""
+    lark_domain: str = "feishu"
 
 
 # ─────────────────────────── 解析 ───────────────────────────
@@ -575,23 +582,63 @@ def process_event(
 
 
 def _build_notifier(cfg: WebhookConfig) -> Optional[Callable[[str], Any]]:
-    if not (cfg.telegram_token and cfg.telegram_chat_id):
+    """按配置组装推送器：Telegram 与 Lark/飞书可同时开启。"""
+    notifiers: list[Callable[[str], Any]] = []
+
+    if cfg.telegram_token and cfg.telegram_chat_id:
+        from .telegram import TelegramBot, TelegramConfig
+
+        tg_bot = TelegramBot(TelegramConfig(
+            token=cfg.telegram_token, chat_id=str(cfg.telegram_chat_id),
+        ))
+
+        def _notify_telegram(text: str):
+            return tg_bot.send_message(text, chat_id=str(cfg.telegram_chat_id))
+
+        notifiers.append(_notify_telegram)
+
+    lark_has_webhook = bool(cfg.lark_webhook_url)
+    lark_has_app = bool(cfg.lark_app_id and cfg.lark_app_secret and cfg.lark_receive_id)
+    if lark_has_webhook or lark_has_app:
+        from .lark import LarkBot, LarkConfig
+
+        lark_bot = LarkBot(LarkConfig(
+            app_id=cfg.lark_app_id,
+            app_secret=cfg.lark_app_secret,
+            domain=cfg.lark_domain or "feishu",
+            receive_id=cfg.lark_receive_id,
+            webhook_url=cfg.lark_webhook_url,
+            webhook_secret=cfg.lark_webhook_secret,
+        ))
+
+        def _notify_lark(text: str):
+            return lark_bot.send(text)
+
+        notifiers.append(_notify_lark)
+
+    if not notifiers:
         return None
-    from .telegram import TelegramBot, TelegramConfig
+    if len(notifiers) == 1:
+        return notifiers[0]
 
-    bot = TelegramBot(TelegramConfig(
-        token=cfg.telegram_token, chat_id=str(cfg.telegram_chat_id),
-    ))
+    def _notify_all(text: str) -> list[Any]:
+        results: list[Any] = []
+        errors: list[str] = []
+        for fn in notifiers:
+            try:
+                results.append(fn(text))
+            except Exception as e:  # 单个渠道失败不影响其他渠道
+                errors.append(f"{type(e).__name__}: {e}")
+        if errors and not results:
+            raise RuntimeError("; ".join(errors))
+        return results
 
-    def _notify(text: str):
-        return bot.send_message(text, chat_id=str(cfg.telegram_chat_id))
-
-    return _notify
+    return _notify_all
 
 
 # ─────────────────────────── HTTP Server ───────────────────────────
 class WebhookHandler(BaseHTTPRequestHandler):
-    server_version = "AlphalithWebhook/0.6"
+    server_version = "AlphalithWebhook/0.7"
     protocol_version = "HTTP/1.1"
 
     # 静默默认 stderr 日志，可由 server.log_fn 接管
