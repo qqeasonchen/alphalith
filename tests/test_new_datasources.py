@@ -101,24 +101,72 @@ def test_hotboard_summary():
 
 
 # ────────────────────────────────────────────────────────────
-# financial_us.py SEC EDGAR (网络强依赖)
+# financial_us.py SEC EDGAR（离线 mock，不依赖外网）
 # ────────────────────────────────────────────────────────────
-@pytest.mark.skipif(not _has_net("https://www.sec.gov"), reason="no net")
-def test_sec_ticker_to_cik():
-    from alphalith.financial_us import ticker_to_cik
-    cik = ticker_to_cik("AAPL")
-    assert cik == "0000320193"
+def test_sec_ticker_to_cik(monkeypatch):
+    from alphalith import financial_us
+
+    monkeypatch.setattr(financial_us, "_cik_cache", None)
+    monkeypatch.setattr(financial_us, "_http_get_json", lambda url: {
+        "0": {"cik_str": 320193, "ticker": "AAPL", "title": "Apple Inc."},
+        "1": {"cik_str": 789019, "ticker": "MSFT", "title": "Microsoft Corp"},
+    })
+    cik = financial_us.ticker_to_cik(" aapl ")
+    assert cik["ticker"] == "AAPL"
+    assert cik["cik"] == "0000320193"      # 10 位补零
+    assert cik["company"] == "Apple Inc."
+    assert financial_us.ticker_to_cik("MSFT")["cik"] == "0000789019"
+    assert financial_us.ticker_to_cik("NOPE") is None
 
 
 # ────────────────────────────────────────────────────────────
-# data.py end-to-end (A股全套数据流)
+# data.py end-to-end (A股全套数据流，离线 mock 各数据源)
 # ────────────────────────────────────────────────────────────
-@pytest.mark.skipif(not _has_net("https://hq.sinajs.cn"), reason="no net")
-def test_data_a_stock_enriched():
-    from alphalith.data import load_market_data
-    md = load_market_data("600519")
-    assert md.fundamental_note  # 至少不是空
+def test_data_a_stock_enriched(monkeypatch):
+    import types
+
+    from alphalith import data
+    from alphalith.data import Quote
+    from alphalith.market import Market
+
+    import alphalith.block_trade as bt
+    import alphalith.dragon as dragon
+    import alphalith.financial as financial
+    import alphalith.hotboard as hotboard
+    import alphalith.northbound as northbound
+    import alphalith.signal_score as signal_score
+    import alphalith.unlock as unlock
+    import alphalith.xueqiu as xueqiu
+
+    monkeypatch.setattr(data, "_fetch_quote", lambda s, m: Quote(
+        symbol="600519.SS", market=Market.A_STOCK, price=1587.0, prev_close=1560.0,
+        change_pct=1.73, volume=1_200_000, name="贵州茅台", source="sina",
+    ))
+    monkeypatch.setattr(data, "_eastmoney_news", lambda code, mkt: ["贵州茅台新闻"])
+    monkeypatch.setattr(xueqiu, "top_headlines", lambda sym, limit=5: [])
+    monkeypatch.setattr(xueqiu, "search_sentiment",
+                        lambda sym, name="": {"sentiment": "偏多"})
+    monkeypatch.setattr(financial, "load_financials", lambda s: types.SimpleNamespace(
+        name="贵州茅台", note="PE 20；PB 5", raw_metrics={}))
+    monkeypatch.setattr(dragon, "fetch_dragon_with_seats", lambda code: None)
+    monkeypatch.setattr(unlock, "fetch_stock_unlocks", lambda code, **kw: [])
+    monkeypatch.setattr(bt, "fetch_block_trades", lambda **kw: [])
+    monkeypatch.setattr(northbound, "summarize_market_for_agent", lambda recent=None: "")
+    monkeypatch.setattr(northbound, "summarize_stock_for_agent", lambda code: "")
+    monkeypatch.setattr(northbound, "fetch_stock_northbound", lambda code: None)
+    monkeypatch.setattr(hotboard, "summarize_for_agent", lambda: "")
+    monkeypatch.setattr(hotboard, "fetch_hot_themes_from_dragon", lambda n=50: [])
+    monkeypatch.setattr(signal_score, "calculate_signal_score", lambda **kw: None)
+
+    md = data.load_market_data("600519")
+    assert md.fundamental_note      # 至少不是空
     assert md.sentiment_note
+    assert md.quote.symbol == "600519.SS"
+    assert "PE 20" in md.fundamental_note
+    assert "实时涨跌 +1.73%" in md.sentiment_note
+    assert "偏多" in md.sentiment_note
+    assert md.news_headlines == ["贵州茅台新闻"]
+    assert md.sources["quote"] == "sina"
 
 
 # ────────────────────────────────────────────────────────────
