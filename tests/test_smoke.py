@@ -21,10 +21,18 @@ def test_us():
     assert m == Market.US_STOCK and s == "NASDAQ:NVDA"
 
 
-def test_pipeline_runs():
+def test_pipeline_runs(offline):
     from alphalith import analyze
-    d = analyze("茅台", depth="quick")
+    d = analyze("茅台", depth="quick", persist=False)
     assert d.adp_version == "1.0"
     assert d.action in ("buy", "sell", "hold")
     assert 0.0 <= d.confidence <= 1.0
     assert len(d.agent_reports) == 4
+
+
+def test_compare_smoke(offline):
+    from alphalith import compare
+    r = compare(["600519", "0700.HK", "NVDA"], depth="quick")
+    assert len(r.rows) == 3
+    assert r.errors == []
+    assert r.winner

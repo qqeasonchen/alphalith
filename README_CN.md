@@ -141,6 +141,34 @@ alphalith gui --port 28080   # 自定义端口
 
 ---
 
+## ⚖️ 跨市场对比（v0.5）
+
+把 A 股 / 港股 / 美股放进**同一张表**，一条命令排出相对优劣：
+
+```bash
+alphalith compare 600519 0700.HK NVDA            # 终端表格
+alphalith compare 600519 0700.HK NVDA --json     # JSON 输出
+alphalith compare 600519 0700.HK NVDA --html cmp.html   # 自包含 HTML 对比页
+alphalith compare 600519 0700.HK NVDA --depth standard  # 每个标的用更深档分析
+```
+
+对比维度（全部用百分比 / 标准化数值，跨市场可比）：
+
+| 字段 | 含义 |
+|---|---|
+| `action` / `confidence` | 各标的最终决策与置信度 |
+| `composite_score` | 排序分：`方向（buy +1 / hold 0 / sell −1）× 置信度 + 0.10 × 资金流信号 + 盈亏比微调（±0.05）` |
+| `stop_pct` / `target_pct` | 距止损 / 止盈的百分比 |
+| `risk_reward` | 盈亏比 = 每股止盈空间 ÷ 每股风险 |
+| `breakeven_pct` | 买卖双边成本占比（A 股印花税、港股各项征费、美股 SEC/FINRA 费用统一计入） |
+| `signal_score` | A 股资金流信号评分（龙虎榜 / 大宗交易 / 北向 / 解禁 / 板块热点） |
+
+单个标的失败会记入 `errors`，不影响其余标的；默认 `quick` 深度，**不写入**决策日志。
+测试套件已补齐为 94 项离线测试（`pytest -q`）。
+
+---
+
+
 ## 🔌 LLM Providers
 
 选择「供应商」→ 自动填入 API Base URL → 选择预设模型 → 或输入自定义模型 ID，三步完成配置。
@@ -190,6 +218,7 @@ alphalith gui --port 28080   # 自定义端口
 alphalith/
 ├── alphalith/
 │   ├── core.py          # analyze() 主入口
+│   ├── comparison.py    # 跨市场 compare() + Markdown/HTML 渲染
 │   ├── market.py        # 三市场识别 + 中文名解析
 │   ├── data.py          # 行情/新闻/基本面统一 Provider
 │   ├── rules.py         # A/HK/US 三市场规则引擎
@@ -213,6 +242,7 @@ alphalith/
 │   │   └── CLI.md       # CLI 完整使用手册
 │   └── tests/
 ├── pyproject.toml
+├── LICENSE
 └── README.md
 ```
 
@@ -223,7 +253,9 @@ alphalith/
 - ✅ **v0.1** — CLI · 4 个 Agent · A 股规则 · DeepSeek
 - ✅ **v0.2** — 港股 / 美股规则 · Web GUI · 多模型适配 · 策略回测
 - ✅ **v0.3** — 自选股管理 · 持仓追踪 · 舆情情绪分析 · 预警通知 · 自定义数据源
-- 📋 **v0.4** — 跨市场对比 · TradingView Webhook · 飞书/Telegram Bot · 策略市场
+- ✅ **v0.4.1** — 形势摘要 + 中立风控（7 层 13 节点）· 火山方舟 · 雪球/Reddit 情绪 · JSON 解析加固
+- ✅ **v0.5** — 跨市场 `compare`（表格 / JSON / HTML）· 离线测试套件（94 项）· 补齐 Apache-2.0 LICENSE
+- 📋 **v0.6** — TradingView Webhook · 飞书/Telegram Bot · 策略市场
 - 📋 **v1.0** — 实盘对接 · 社区策略共享 · 多语文档站点
 
 ---

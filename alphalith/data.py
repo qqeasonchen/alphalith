@@ -633,7 +633,7 @@ def load_market_data(symbol_input: str) -> MarketData:
             
             # 把信号评分追加到 fundamental_note 末尾（让所有 agent 可见）
             if signal_score:
-                fundamental += "\n\n" + signal_score.to_markdown()
+                fundamental += "\n\n" + signal_score.to_markdown
         except Exception:
             pass
 

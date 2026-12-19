@@ -143,6 +143,35 @@ Multi-stock monitoring dashboard: price cards, signal matrix, strategy heatmaps.
 
 ---
 
+## ⚖️ Cross-Market Compare (v0.5)
+
+Put A-share / HK / US stocks on **one table** and rank them with a single command:
+
+```bash
+alphalith compare 600519 0700.HK NVDA            # terminal table
+alphalith compare 600519 0700.HK NVDA --json     # machine-readable JSON
+alphalith compare 600519 0700.HK NVDA --html cmp.html   # self-contained HTML page
+alphalith compare 600519 0700.HK NVDA --depth standard  # deeper per-symbol analysis
+```
+
+What it compares (all percentage / normalized so they are cross-market comparable):
+
+| Field | Meaning |
+|---|---|
+| `action` / `confidence` | Final council decision per symbol |
+| `composite_score` | `direction (buy +1 / hold 0 / sell −1) × confidence + 0.10 × signal_score + risk/reward tweak (±0.05)` |
+| `stop_pct` / `target_pct` | Distance to stop-loss / take-profit in % |
+| `risk_reward` | Reward per share / risk per share |
+| `breakeven_pct` | Round-trip trading cost as % (A-share stamp duty, HK levies, US SEC/FINRA fees all included) |
+| `signal_score` | A-share capital-flow composite score (dragon-tiger list / block trades / northbound / unlock / hot sectors) |
+
+Single-symbol failures are isolated into `errors` and never block the rest. Default depth is `quick`;
+results are **not** written to the decision journal. 86+ offline tests cover the ranking formula,
+error isolation, renderers, CLI and the 7-layer pipeline (`pytest -q`).
+
+---
+
+
 ## 🔌 LLM Providers
 
 Select Provider → Auto-fill API Base URL → Choose preset model or enter custom model ID — three steps, zero friction.
@@ -194,6 +223,7 @@ Select Provider → Auto-fill API Base URL → Choose preset model or enter cust
 alphalith/
 ├── alphalith/
 │   ├── core.py          # analyze() entry point
+│   ├── comparison.py    # Cross-market compare() + Markdown/HTML renderers
 │   ├── market.py        # 3-market detection + CN name resolver
 │   ├── data.py          # Quote / news / fundamentals provider
 │   ├── rules.py         # A/HK/US market rule engine
@@ -217,6 +247,7 @@ alphalith/
 │   │   └── CLI.md       # CLI manual
 │   └── tests/
 ├── pyproject.toml
+├── LICENSE
 └── README.md
 ```
 
@@ -228,7 +259,8 @@ alphalith/
 - ✅ **v0.2** — HK/US rules · Web GUI · Multi-LLM · Backtest
 - ✅ **v0.3** — Watchlist · Portfolio Tracker · Sentiment Analysis · Alerts · Custom Data Sources
 - ✅ **v0.4.1** — Situation Summariser + Neutral Risk Review (7层13节点) · Volcano Engine · 雪球/Reddit sentiment · Robust JSON parsing
-- 📋 **v0.5** — Cross-market `compare` · TradingView Webhook · Telegram/Lark Bot · Strategy Marketplace
+- ✅ **v0.5** — Cross-market `compare` (table / JSON / HTML) · Offline test suite (94 tests) · Apache-2.0 LICENSE file
+- 📋 **v0.6** — TradingView Webhook · Telegram/Lark Bot · Strategy Marketplace
 - 📋 **v1.0** — Live trading · Community strategies · Multi-language docs
 
 ---

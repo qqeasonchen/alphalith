@@ -1,5 +1,5 @@
 """
-Core council v0.4.1 — 7 层 13 节点投研流水线 并产出 ADP Decision。
+Core council v0.5.0 — 7 层 13 节点投研流水线 并产出 ADP Decision。
 
   Layer I    (4 节点) 技术/基本面/新闻/情绪分析师
   Layer 1.5  (1 节点) 形势摘要 → 蒸馏分析师报告
@@ -14,7 +14,7 @@ Core council v0.4.1 — 7 层 13 节点投研流水线 并产出 ADP Decision。
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Optional
 
 from . import journal
@@ -31,6 +31,7 @@ from .agents import (
 )
 from .data import load_market_data
 from .llm import get_llm, LLM
+from .market import Market
 from .rules import get_rules
 from .schema import (
     Decision, FeeBreakdown, AgentReport, DebateRound,
@@ -86,8 +87,8 @@ def analyze(
         )
     
     # 追加信号评分到快照（如果 A 股且有评分）
-    if md.market == Market.A_STOCK and md.signal_score:
-        situation.snapshot_text += "\n\n" + md.signal_score.to_markdown()
+    if md.quote.market == Market.A_STOCK and md.signal_score:
+        situation.snapshot_text += "\n\n" + md.signal_score.to_markdown
 
     # ── Layer II: 多空辩论 ──
     _step("多头空头研究员辩论")
@@ -209,6 +210,12 @@ def analyze(
             "llm_completion_tokens": llm.usage.completion_tokens,
             "llm_total_tokens": llm.usage.total_tokens,
             "llm_tokens_estimated": llm.usage.estimated,
+            "signal_score_total": (
+                md.signal_score.total_score if md.signal_score else None
+            ),
+            "signal_suggestion": (
+                md.signal_score.suggestion if md.signal_score else None
+            ),
         },
     )
 
@@ -275,6 +282,11 @@ def analyze_with_sse(
             snapshot_text="形势摘要降级",
             key_drivers=["管道异常"],
         )
+
+    # 追加信号评分到快照（与 analyze() 保持一致）
+    if md.quote.market == Market.A_STOCK and md.signal_score:
+        situation.snapshot_text += "\n\n" + md.signal_score.to_markdown
+
     yield {"type": "progress", "step": 2, "total": total_steps,
            "message": "✓ 形势快照完成"}
 
@@ -391,6 +403,12 @@ def analyze_with_sse(
             "llm_completion_tokens": llm.usage.completion_tokens,
             "llm_total_tokens": llm.usage.total_tokens,
             "llm_tokens_estimated": llm.usage.estimated,
+            "signal_score_total": (
+                md.signal_score.total_score if md.signal_score else None
+            ),
+            "signal_suggestion": (
+                md.signal_score.suggestion if md.signal_score else None
+            ),
         },
     )
     if persist:
@@ -400,5 +418,5 @@ def analyze_with_sse(
 
 
 def _make_id(symbol: str) -> str:
-    raw = f"{symbol}-{datetime.utcnow().isoformat()}"
+    raw = f"{symbol}-{datetime.now(timezone.utc).isoformat()}"
     return "ALH-" + hashlib.sha1(raw.encode()).hexdigest()[:10].upper()

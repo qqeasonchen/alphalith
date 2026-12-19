@@ -1,6 +1,7 @@
 """
 CLI:
   alphalith analyze SYMBOL [--depth ...] [--json] [--no-save]
+  alphalith compare SYM1 SYM2 ... [--depth ...] [--json] [--html PATH]
   alphalith analyze-batch SYM1 SYM2 ... [--depth ...] [--no-save]
   alphalith backtest SYMBOL [--days N] [--horizon N] [--json]
   alphalith history [--symbol X] [--limit N]
@@ -70,6 +71,16 @@ def main(argv: list[str] | None = None) -> int:
     p_a.add_argument("--depth", default="standard", choices=["quick", "standard", "deep"])
     p_a.add_argument("--json", action="store_true", help="输出 ADP v1.0 JSON")
     p_a.add_argument("--no-save", action="store_true", help="不写入决策日志库")
+
+    p_cmp = sub.add_parser("compare", help="跨市场多标的横向对比（A股/港股/美股同表排序）")
+    p_cmp.add_argument("symbols", nargs="+", help="多个标的，空格分隔（可混合三市场）")
+    p_cmp.add_argument("--depth", default="quick", choices=["quick", "standard", "deep"],
+                       help="每个标的的分析深度（默认 quick，控制耗时与成本）")
+    p_cmp.add_argument("--json", action="store_true", help="输出 JSON 汇总")
+    p_cmp.add_argument("--html", default=None, metavar="PATH",
+                       help="输出自包含 HTML 对比页到指定路径")
+    p_cmp.add_argument("--no-save", action="store_true",
+                       help="兼容参数（compare 默认不写决策日志）")
 
     p_ab = sub.add_parser("analyze-batch", help="批量分析多个标的（命令行多参数）")
     p_ab.add_argument("symbols", nargs="+", help="多个标的，空格分隔")
@@ -144,6 +155,27 @@ def main(argv: list[str] | None = None) -> int:
             if not args.no_save:
                 print(f"📚 已记入决策日志：{journal.db_path()}")
         return 0
+
+    if args.cmd == "compare":
+        from .comparison import (
+            compare, render_compare_html, render_compare_text,
+        )
+        try:
+            cmp_res = compare(args.symbols, depth=args.depth, persist=False)
+        except ValueError as e:
+            print(f"❌ {e}")
+            return 2
+        if args.json:
+            print(json.dumps(cmp_res.to_dict(), ensure_ascii=False, indent=2, default=str))
+        else:
+            print(render_compare_text(cmp_res))
+        if args.html:
+            from pathlib import Path as _P
+            p = _P(args.html).expanduser().resolve()
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(render_compare_html(cmp_res), encoding="utf-8")
+            print(f"\n📄 跨市场对比 HTML 已生成：{p}")
+        return 0 if cmp_res.rows else 1
 
     if args.cmd == "analyze-batch":
         results = []

@@ -41,6 +41,33 @@ alphalith analyze NVDA --depth deep # 多轮辩论（4 分析师 + 多空 + 风�
 
 ---
 
+## `compare` — 跨市场多标的横向对比（v0.5）
+
+```bash
+alphalith compare 600519 0700.HK NVDA                 # 终端表格
+alphalith compare 600519 0700.HK NVDA --json          # JSON 输出
+alphalith compare 600519 0700.HK NVDA --html cmp.html # 自包含 HTML 对比页
+alphalith compare 600519 0700.HK NVDA --depth standard
+```
+
+参数：
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `symbols` | (必填) | 一个或多个标的，空格分隔，可混合 A股 / 港股 / 美股 |
+| `-d, --depth` | `quick` | 每个标的的分析深度：`quick` / `standard` / `deep` |
+| `--json` | 关 | 输出机器可读 JSON（含 `rows`、`errors`、`winner`） |
+| `--html PATH` | — | 额外生成自包含 HTML 对比页 |
+| `--no-save` | 关 | 兼容参数；`compare` 默认不写决策日志 |
+
+输出列：排名 / 标的 / 市场 / 决策 / 置信度 / 综合分 / 价格 / 止损% / 止盈% / 盈亏比 / 成本% / 资金流信号。
+
+- **综合分** = `方向（buy +1 / hold 0 / sell −1）× 置信度 + 0.10 × 资金流信号 + 盈亏比微调（±0.05 封顶）`
+- **成本%**：买卖双边交易成本占成交额比例（A股 T+1、港股 T+0、美股 T+0 规则引擎统一计算）
+- 某个标的识别/分析失败会记录到 `errors` 并继续对比其他标的；全部失败时退出码 `1`
+
+---
+
 ## `analyze-batch` — 批量分析
 
 ```bash

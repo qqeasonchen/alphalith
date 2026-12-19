@@ -1,5 +1,5 @@
 """
-7-layer 13-node analyst committee — Alphalith v0.4.1.
+7-layer 13-node analyst committee — Alphalith v0.5.
 七层流水线、13 个运行时节点：
 
   Layer I    (4 节点)  技术 / 基本面 / 新闻 / 情绪分析师
