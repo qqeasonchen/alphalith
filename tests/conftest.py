@@ -8,6 +8,7 @@ import pytest
 def _isolate_journal(tmp_path, monkeypatch):
     """所有测试都把决策日志写到临时目录，绝不碰 ~/.alphalith。"""
     monkeypatch.setenv("ALPHALITH_DB_PATH", str(tmp_path / "journal.db"))
+    monkeypatch.setenv("ALPHALITH_WEBHOOK_DB_PATH", str(tmp_path / "webhook.db"))
     yield
 
 

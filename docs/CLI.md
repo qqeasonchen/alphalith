@@ -139,3 +139,68 @@ alphalith gui --no-browser       # 仅启动服务不打开浏览器
 ```
 
 > GUI 功能详见 [README](../README.md#-gui-投研工作台)。
+
+---
+
+## `webhook` — TradingView Webhook 接收服务（v0.6）
+
+```bash
+alphalith webhook --port 8787 --secret my-pass
+alphalith webhook --port 8787 --secret my-pass --no-analyze
+alphalith webhook --telegram-token $TG_TOKEN --telegram-chat-id $TG_CHAT --persist
+```
+
+参数：
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--host` | `127.0.0.1` | 监听地址（需公网访问可设 `0.0.0.0`） |
+| `--port` | `8787` | 监听端口 |
+| `--secret` | `$TRADINGVIEW_WEBHOOK_SECRET` | 校验密钥；空 = 不校验。支持 `?secret=`、`X-Webhook-Secret`、JSON `secret` |
+| `--depth` | `quick` | 告警触发分析深度 |
+| `--no-analyze` | 关 | 只落库/转发，不自动分析 |
+| `--persist` | 关 | 自动分析产生的 Decision 写入决策日志 |
+| `--telegram-token` | `$TELEGRAM_BOT_TOKEN` | 配置后告警推送到 Telegram |
+| `--telegram-chat-id` | `$TELEGRAM_CHAT_ID` | Telegram 推送目标 |
+
+端点与负载：
+
+- `POST /webhook/tradingview`（别名 `/webhook`、`/api/webhook/tradingview`）
+  - JSON 告警：`{"symbol":"{{ticker}}","action":"{{strategy.order.action}}","price":"{{close}}",...}`
+  - 纯文本告警：`NASDAQ:NVDA buy @ 145.2`
+  - 代码映射：`SSE:`/`SZSE:` → A股、`HKEX:` → 港股、`NASDAQ:`/`NYSE:` → 美股
+  - 返回：`{"ok":true,"id":"WH-...","event":{...},"analysis":{...},"notify":true}`
+  - 失败：缺标的/不支持的交易所/空请求体 → `400`；secret 不匹配 → `401`
+- `GET /health` → 服务状态与版本
+- `GET /alerts?limit=20&symbol=600519.SS` → 最近告警记录（配了 secret 同样校验）
+
+告警存储：`~/.alphalith/webhook.db`（可用 `ALPHALITH_WEBHOOK_DB_PATH` 覆盖）。
+
+---
+
+## `telegram` — Telegram Bot（v0.6）
+
+```bash
+alphalith telegram --token $TELEGRAM_BOT_TOKEN --chat-id 123456789
+alphalith telegram --token $TELEGRAM_BOT_TOKEN --test        # 发测试消息
+alphalith telegram --token $TELEGRAM_BOT_TOKEN --once        # 处理一轮更新
+```
+
+参数：
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `--token` | `$TELEGRAM_BOT_TOKEN` | Bot Token（@BotFather 获取） |
+| `--chat-id` | `$TELEGRAM_CHAT_ID` | 允许的会话白名单，逗号分隔；留空 = 响应所有人 |
+| `--test` | 关 | 向 `--chat-id` 发送连通性测试消息后退出 |
+| `--once` | 关 | 只拉取处理一轮待办更新后退出（适合 cron / 自检） |
+
+Bot 指令：
+
+| 指令 | 说明 |
+|---|---|
+| `/analyze <标的> [quick\|standard\|deep]` | 7 层 13 节点投研分析（默认 quick） |
+| `/compare <标的1> <标的2> ...` | 跨市场对比（quick 深度） |
+| `/backtest <标的> [策略]` | 策略回测（默认 ma_cross） |
+| `/id` | 返回当前 chat id（用于配置白名单） |
+| `/help` / `/start` | 指令帮助 |

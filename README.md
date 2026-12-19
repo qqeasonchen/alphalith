@@ -166,10 +166,59 @@ What it compares (all percentage / normalized so they are cross-market comparabl
 | `signal_score` | A-share capital-flow composite score (dragon-tiger list / block trades / northbound / unlock / hot sectors) |
 
 Single-symbol failures are isolated into `errors` and never block the rest. Default depth is `quick`;
-results are **not** written to the decision journal. 86+ offline tests cover the ranking formula,
+results are **not** written to the decision journal. 159 offline tests cover the ranking formula,
 error isolation, renderers, CLI and the 7-layer pipeline (`pytest -q`).
 
 ---
+
+## 🔔 Integrations (v0.6)
+
+### TradingView Webhook
+
+Run a zero-dependency webhook receiver (stdlib `http.server` + SQLite):
+
+```bash
+alphalith webhook --port 8787 --secret my-pass \
+  --telegram-token $TELEGRAM_BOT_TOKEN --telegram-chat-id $TELEGRAM_CHAT_ID
+```
+
+Paste into the TradingView alert **Webhook URL**:
+
+```
+http://<your-host>:8787/webhook/tradingview?secret=my-pass
+```
+
+Alert message (JSON template — fill placeholders in TradingView's alert box):
+
+```json
+{"symbol":"{{ticker}}","action":"{{strategy.order.action}}","price":"{{close}}",
+ "strategy":"{{strategy}}","interval":"{{interval}}","message":"{{strategy.order.comment}}"}
+```
+
+Plain-text alerts also work (`NASDAQ:NVDA buy @ 145.2`). Behaviour:
+
+| Step | Detail |
+|---|---|
+| Symbol mapping | `SSE:600519`→`600519.SS`, `SZSE:000001`→`000001.SZ`, `HKEX:700`→`0700.HK`, `NASDAQ:NVDA`→`NASDAQ:NVDA` |
+| Auth | `?secret=` query, `X-Webhook-Secret` header, or JSON `secret` field (optional; `--secret` enables) |
+| Auto analysis | Runs `analyze(symbol, depth=quick)` by default (`--no-analyze` to disable) |
+| Storage | Every alert persisted to `~/.alphalith/webhook.db`; `GET /alerts?secret=...&limit=20` |
+| Telegram push | If token + chat id configured, pushes alert + council verdict |
+| Endpoints | `POST /webhook/tradingview`, `GET /health`, `GET /alerts` |
+
+### Telegram Bot
+
+```bash
+alphalith telegram --token $TELEGRAM_BOT_TOKEN --chat-id 123456789
+alphalith telegram --token $TELEGRAM_BOT_TOKEN --test   # send connectivity test
+```
+
+Commands: `/analyze <symbol> [quick|standard|deep]`, `/compare <s1> <s2> ...`,
+`/backtest <symbol> [strategy]`, `/id`, `/help`. Long-polling, no public IP required.
+`--chat-id` (comma-separated) whitelists chats; omit it to answer anyone.
+
+---
+
 
 
 ## 🔌 LLM Providers
@@ -224,6 +273,8 @@ alphalith/
 ├── alphalith/
 │   ├── core.py          # analyze() entry point
 │   ├── comparison.py    # Cross-market compare() + Markdown/HTML renderers
+│   ├── webhook.py       # TradingView webhook receiver (HTTP + SQLite)
+│   ├── telegram.py      # Telegram Bot (long polling + commands + push)
 │   ├── market.py        # 3-market detection + CN name resolver
 │   ├── data.py          # Quote / news / fundamentals provider
 │   ├── rules.py         # A/HK/US market rule engine
@@ -260,7 +311,8 @@ alphalith/
 - ✅ **v0.3** — Watchlist · Portfolio Tracker · Sentiment Analysis · Alerts · Custom Data Sources
 - ✅ **v0.4.1** — Situation Summariser + Neutral Risk Review (7层13节点) · Volcano Engine · 雪球/Reddit sentiment · Robust JSON parsing
 - ✅ **v0.5** — Cross-market `compare` (table / JSON / HTML) · Offline test suite (94 tests) · Apache-2.0 LICENSE file
-- 📋 **v0.6** — TradingView Webhook · Telegram/Lark Bot · Strategy Marketplace
+- ✅ **v0.6** — TradingView Webhook (auto analyze + SQLite + Telegram push) · Telegram Bot (`/analyze` `/compare` `/backtest`) · 159 tests
+- 📋 **v0.7** — Strategy Marketplace · Lark/飞书 Bot
 - 📋 **v1.0** — Live trading · Community strategies · Multi-language docs
 
 ---

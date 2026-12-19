@@ -143,7 +143,8 @@ def test_render_full_report_sections():
     ):
         assert heading in out
     assert "技术分析师" in out and "看多理由" in out and "看空理由" in out
-    assert "Alphalith v0.5.0" in out
+    from alphalith import __version__
+    assert f"Alphalith v{__version__}" in out
     # 交易员无 full_text 时走结构化兜底
     assert "FINAL TRANSACTION PROPOSAL" in out
     assert "市场规则提示" in out and "T+1" in out

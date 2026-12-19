@@ -164,9 +164,58 @@ alphalith compare 600519 0700.HK NVDA --depth standard  # 每个标的用更深�
 | `signal_score` | A 股资金流信号评分（龙虎榜 / 大宗交易 / 北向 / 解禁 / 板块热点） |
 
 单个标的失败会记入 `errors`，不影响其余标的；默认 `quick` 深度，**不写入**决策日志。
-测试套件已补齐为 94 项离线测试（`pytest -q`）。
+测试套件已补齐为 159 项离线测试（`pytest -q`）。
 
 ---
+
+## 🔔 集成能力（v0.6）
+
+### TradingView Webhook
+
+零依赖接收服务（stdlib `http.server` + SQLite）：
+
+```bash
+alphalith webhook --port 8787 --secret my-pass \
+  --telegram-token $TELEGRAM_BOT_TOKEN --telegram-chat-id $TELEGRAM_CHAT_ID
+```
+
+TradingView 告警的 **Webhook URL** 填：
+
+```
+http://<你的主机>:8787/webhook/tradingview?secret=my-pass
+```
+
+告警消息（JSON 模板，占位符由 TradingView 替换）：
+
+```json
+{"symbol":"{{ticker}}","action":"{{strategy.order.action}}","price":"{{close}}",
+ "strategy":"{{strategy}}","interval":"{{interval}}","message":"{{strategy.order.comment}}"}
+```
+
+纯文本告警同样支持（`NASDAQ:NVDA buy @ 145.2`）：
+
+| 环节 | 说明 |
+|---|---|
+| 代码映射 | `SSE:600519`→`600519.SS`、`SZSE:000001`→`000001.SZ`、`HKEX:700`→`0700.HK`、`NASDAQ:NVDA`→`NASDAQ:NVDA` |
+| 鉴权 | `?secret=` / `X-Webhook-Secret` 请求头 / JSON `secret` 字段（`--secret` 开启） |
+| 自动分析 | 默认触发 `analyze(symbol, depth=quick)`，`--no-analyze` 关闭 |
+| 落库 | 全部告警写入 `~/.alphalith/webhook.db`，`GET /alerts?secret=...&limit=20` 查询 |
+| Telegram 推送 | 配置 token + chat id 后自动推送「告警 + 委员会结论」 |
+| 端点 | `POST /webhook/tradingview`、`GET /health`、`GET /alerts` |
+
+### Telegram Bot
+
+```bash
+alphalith telegram --token $TELEGRAM_BOT_TOKEN --chat-id 123456789
+alphalith telegram --token $TELEGRAM_BOT_TOKEN --test   # 发送连通性测试
+```
+
+指令：`/analyze <标的> [quick|standard|deep]`、`/compare <标的1> <标的2> ...`、
+`/backtest <标的> [策略]`、`/id`、`/help`。长轮询实现，无需公网 IP / 域名。
+`--chat-id`（逗号分隔）可限制只响应指定会话，留空表示响应所有人。
+
+---
+
 
 
 ## 🔌 LLM Providers
@@ -219,6 +268,8 @@ alphalith/
 ├── alphalith/
 │   ├── core.py          # analyze() 主入口
 │   ├── comparison.py    # 跨市场 compare() + Markdown/HTML 渲染
+│   ├── webhook.py       # TradingView Webhook 接收服务（HTTP + SQLite）
+│   ├── telegram.py      # Telegram Bot（长轮询 + 指令 + 推送）
 │   ├── market.py        # 三市场识别 + 中文名解析
 │   ├── data.py          # 行情/新闻/基本面统一 Provider
 │   ├── rules.py         # A/HK/US 三市场规则引擎
@@ -255,7 +306,8 @@ alphalith/
 - ✅ **v0.3** — 自选股管理 · 持仓追踪 · 舆情情绪分析 · 预警通知 · 自定义数据源
 - ✅ **v0.4.1** — 形势摘要 + 中立风控（7 层 13 节点）· 火山方舟 · 雪球/Reddit 情绪 · JSON 解析加固
 - ✅ **v0.5** — 跨市场 `compare`（表格 / JSON / HTML）· 离线测试套件（94 项）· 补齐 Apache-2.0 LICENSE
-- 📋 **v0.6** — TradingView Webhook · 飞书/Telegram Bot · 策略市场
+- ✅ **v0.6** — TradingView Webhook（自动分析 + SQLite + Telegram 推送）· Telegram Bot（`/analyze` `/compare` `/backtest`）· 159 项测试
+- 📋 **v0.7** — 策略市场 · 飞书/Lark Bot
 - 📋 **v1.0** — 实盘对接 · 社区策略共享 · 多语文档站点
 
 ---

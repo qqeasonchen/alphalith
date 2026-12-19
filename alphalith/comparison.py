@@ -374,5 +374,5 @@ footer {{ margin-top:22px; color:var(--muted); font-size:12px; text-align:center
 {err_html}
 <div class="note">综合分 = 方向（buy +1 / hold 0 / sell −1）× 置信度 + 0.10 × 资金流信号 + 盈亏比微调（±0.05）。
 仅用于横向排序参考，不构成投资建议。</div>
-<footer>📜 决策已封存于立石（Sealed in the Bedrock） · Alphalith v0.5</footer>
+<footer>📜 决策已封存于立石（Sealed in the Bedrock） · Alphalith v0.6</footer>
 </body></html>"""

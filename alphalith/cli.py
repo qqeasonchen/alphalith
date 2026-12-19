@@ -8,11 +8,14 @@ CLI:
   alphalith review  [--symbol X] [--json]
   alphalith dashboard [--symbols X,Y,Z] [--output path.html]
   alphalith gui [--port PORT]
+  alphalith webhook [--host H] [--port P] [--secret S] [--no-analyze]
+  alphalith telegram --token T [--chat-id C] [--once|--test]
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from . import journal
@@ -120,6 +123,31 @@ def main(argv: list[str] | None = None) -> int:
     p_gui = sub.add_parser("gui", help="启动 AI 投研工作台 GUI")
     p_gui.add_argument("--port", type=int, default=8888, help="HTTP 服务端口（默认 8888）")
     p_gui.add_argument("--no-browser", action="store_true", help="不自动打开浏览器")
+
+    # ── v0.6.0 新增：TradingView Webhook + Telegram Bot ──
+    p_wh = sub.add_parser("webhook", help="启动 TradingView Webhook 接收服务")
+    p_wh.add_argument("--host", default="127.0.0.1", help="监听地址（默认 127.0.0.1）")
+    p_wh.add_argument("--port", type=int, default=8787, help="监听端口（默认 8787）")
+    p_wh.add_argument("--secret", default=os.getenv("TRADINGVIEW_WEBHOOK_SECRET", ""),
+                      help="校验密钥（留空=不校验；也可用 ?secret= / X-Webhook-Secret）")
+    p_wh.add_argument("--depth", default="quick", choices=["quick", "standard", "deep"],
+                      help="告警触发后的分析深度（默认 quick）")
+    p_wh.add_argument("--no-analyze", action="store_true",
+                      help="只落库/转发告警，不自动跑投研分析")
+    p_wh.add_argument("--persist", action="store_true",
+                      help="把自动分析产生的 Decision 写入决策日志（默认不写）")
+    p_wh.add_argument("--telegram-token", default=os.getenv("TELEGRAM_BOT_TOKEN", ""),
+                      help="Telegram Bot Token（配置后告警推送到 Telegram）")
+    p_wh.add_argument("--telegram-chat-id", default=os.getenv("TELEGRAM_CHAT_ID", ""),
+                      help="Telegram 推送目标 chat id")
+
+    p_tg = sub.add_parser("telegram", help="启动 Telegram Bot（长轮询指令）")
+    p_tg.add_argument("--token", default=os.getenv("TELEGRAM_BOT_TOKEN", ""),
+                      help="Telegram Bot Token（也可用环境变量 TELEGRAM_BOT_TOKEN）")
+    p_tg.add_argument("--chat-id", default=os.getenv("TELEGRAM_CHAT_ID", ""),
+                      help="允许的 chat id（多个逗号分隔；留空=响应所有人）")
+    p_tg.add_argument("--once", action="store_true", help="只处理一轮待办更新后退出")
+    p_tg.add_argument("--test", action="store_true", help="发送一条测试消息后退出")
 
     # ── v0.3.0 新增 ──
     p_wl = sub.add_parser("watchlist", help="管理自选股/观察列表")
@@ -324,6 +352,89 @@ def main(argv: list[str] | None = None) -> int:
         except KeyboardInterrupt:
             print("\n  收到中断信号，正在停止...")
             server.shutdown()
+        return 0
+
+    # ── v0.6.0 新增 ──
+    if args.cmd == "webhook":
+        from .webhook import WebhookConfig, run_webhook_server
+        cfg = WebhookConfig(
+            host=args.host,
+            port=args.port,
+            secret=args.secret,
+            depth=args.depth,
+            analyze=not args.no_analyze,
+            persist=args.persist,
+            telegram_token=args.telegram_token,
+            telegram_chat_id=args.telegram_chat_id,
+        )
+        server, _thread = run_webhook_server(cfg)
+        host, port = server.server_address[:2]
+        print(f"📡 Alphalith Webhook 已启动：http://{host}:{port}")
+        print(f"   TradingView 告警地址：http://{host}:{port}/webhook/tradingview")
+        print(f"   健康检查：http://{host}:{port}/health")
+        print(f"   Secret 校验：{'开启' if cfg.secret else '关闭（建议加 --secret）'}")
+        print(f"   自动分析：{'开启 · ' + cfg.depth if cfg.analyze else '关闭'}")
+        print(f"   Telegram 推送：{'开启' if (cfg.telegram_token and cfg.telegram_chat_id) else '关闭'}")
+        print("   按 Ctrl+C 停止")
+        try:
+            while True:
+                import time as _time
+                _time.sleep(1)
+        except KeyboardInterrupt:
+            print("\n  收到中断信号，正在停止...")
+            server.shutdown()
+            server.server_close()
+        return 0
+
+    if args.cmd == "telegram":
+        from .telegram import (
+            TelegramBot, TelegramConfig, TelegramError, TelegramPoller,
+        )
+        token = (args.token or "").strip()
+        if not token:
+            print("❌ 缺少 Telegram Bot Token：--token 或环境变量 TELEGRAM_BOT_TOKEN")
+            return 2
+        chat_ids = [c.strip() for c in (args.chat_id or "").split(",") if c.strip()]
+        cfg = TelegramConfig(token=token, chat_id=chat_ids[0] if chat_ids else "")
+        bot = TelegramBot(cfg)
+
+        if args.test:
+            if not cfg.chat_id:
+                print("❌ --test 需要同时指定 --chat-id")
+                return 2
+            try:
+                bot.send_message(
+                    "✅ Alphalith · 慧投 Telegram Bot 已连接。发送 /help 查看指令。",
+                    chat_id=cfg.chat_id,
+                )
+            except TelegramError as e:
+                print(f"❌ 发送失败：{e}")
+                return 1
+            print(f"✅ 测试消息已发送到 chat_id={cfg.chat_id}")
+            return 0
+
+        poller = TelegramPoller(bot, allowed_chat_ids=chat_ids or None)
+        if args.once:
+            try:
+                n = poller.poll_once(timeout=0)
+            except TelegramError as e:
+                print(f"❌ 拉取更新失败：{e}")
+                return 1
+            print(f"✅ 本轮处理并回复 {n} 条消息")
+            return 0
+
+        try:
+            me = bot.get_me()
+            print(f"🤖 Telegram Bot 已启动：@{me.get('username', '?')}（Ctrl+C 停止）")
+        except TelegramError as e:
+            print(f"❌ 无法连接 Telegram：{e}")
+            return 1
+        print(f"   允许的 chat id：{', '.join(chat_ids) if chat_ids else '全部（不限制）'}")
+        print("   指令：/analyze /compare /backtest /help")
+        try:
+            poller.poll_forever()
+        except KeyboardInterrupt:
+            print("\n  收到中断信号，已停止。")
         return 0
 
     # ── v0.3.0 新增 ──
