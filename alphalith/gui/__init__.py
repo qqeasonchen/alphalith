@@ -20,6 +20,7 @@ Usage:
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import os
@@ -354,12 +355,12 @@ def load_config() -> dict:
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8") as f:
                 saved = json.load(f)
-            merged = DEFAULT_CONFIG.copy()
+            merged = copy.deepcopy(DEFAULT_CONFIG)
             _deep_merge(merged, saved)
             return merged
         except (json.JSONDecodeError, IOError):
             pass
-    return DEFAULT_CONFIG.copy()
+    return copy.deepcopy(DEFAULT_CONFIG)
 
 
 def save_config(cfg: dict) -> None:
@@ -440,10 +441,12 @@ class GuiHandler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
-        self.send_header("Connection", "keep-alive")
+        # HTTP/1.0 服务端无法用 Content-Length/chunked 界定流结束，必须显式关闭连接
+        self.send_header("Connection", "close")
         self.send_header("X-Accel-Buffering", "no")
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
+        self.close_connection = True
 
     def _sse_send(self, event: str, data: dict):
         """发送一个 SSE 事件帧。"""

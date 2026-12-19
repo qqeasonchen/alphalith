@@ -596,9 +596,9 @@ def load_market_data(symbol_input: str) -> MarketData:
                 from . import northbound as _nb
 
                 nb_summary = _nb.summarize_market_for_agent()
-                stk_nb = _nb.fetch_stock_northbound(code, days=5)
+                stk_nb = _nb.fetch_stock_northbound(code)
                 if stk_nb:
-                    nb_holding_pct = stk_nb[0].holding_ratio or 0.0
+                    nb_holding_pct = stk_nb.holding_pct or 0.0
             except Exception:
                 pass
 
@@ -616,7 +616,12 @@ def load_market_data(symbol_input: str) -> MarketData:
             try:
                 from . import hotboard as _hb
 
-                hot_themes = _hb.fetch_hot_themes_from_dragon(50)
+                raw_themes = _hb.fetch_hot_themes_from_dragon(50)
+                # fetch_hot_themes_from_dragon 返回 [(关键词, 次数)]，信号评分需要字符串列表
+                hot_themes = [
+                    f"{t[0]}×{t[1]}" if isinstance(t, tuple) and len(t) >= 2 else str(t)
+                    for t in raw_themes
+                ]
             except Exception:
                 pass
 

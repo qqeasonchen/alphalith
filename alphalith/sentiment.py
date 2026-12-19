@@ -328,9 +328,14 @@ def _fetch_quote_context(symbol: str) -> list[tuple[str, str]]:
         q = md.quote
         name = q.name or symbol
         direction = "上涨" if q.change_pct > 0 else "下跌" if q.change_pct < 0 else "持平"
+        # Quote 未必带 OHLC（如新浪/akshare 行情），缺省时退回昨收 + 成交量
+        ohlc = (getattr(q, "open", None), getattr(q, "high", None), getattr(q, "low", None))
+        if all(v is not None for v in ohlc):
+            tail = f"今开 {q.open} 最高 {q.high} 最低 {q.low}"
+        else:
+            tail = f"昨收 {q.prev_close} 成交量 {q.volume:,.0f}"
         items.append((
-            f"{name} 最新价 {q.price}，{direction} {q.change_pct:+.2f}%，"
-            f"今开 {q.open} 最高 {q.high} 最低 {q.low}",
+            f"{name} 最新价 {q.price}，{direction} {q.change_pct:+.2f}%，{tail}",
             "sina"
         ))
     except Exception:
@@ -447,7 +452,7 @@ _SOURCE_FETCHERS = {
 def _load_custom_sources() -> dict:
     """加载配置中的自定义舆情数据源。"""
     try:
-        from ..gui import load_config
+        from .gui import load_config
         cfg = load_config()
         return cfg.get("custom_sentiment_sources", {})
     except Exception:

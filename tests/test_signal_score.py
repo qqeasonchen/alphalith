@@ -71,12 +71,12 @@ def test_unlock_scores_future_only():
     today = datetime.date.today()
     future = SimpleNamespace(
         unlock_date=today + datetime.timedelta(days=10),
-        ratio_of_float=0.15,
+        ratio_of_float=15.0,  # 百分比：占流通 15%
         type="首发",
     )
     past = SimpleNamespace(
         unlock_date=today - datetime.timedelta(days=10),
-        ratio_of_float=0.5,
+        ratio_of_float=50.0,
         type="首发",
     )
     assert score_unlock([future]).score == -1.0
@@ -84,7 +84,7 @@ def test_unlock_scores_future_only():
     assert score_unlock([past]).score == 0.0
     small = SimpleNamespace(
         unlock_date=today + datetime.timedelta(days=3),
-        ratio_of_float=0.005,
+        ratio_of_float=0.5,  # 占流通 0.5% < 1%
         type="定增",
     )
     assert score_unlock([small]).score == 0.1

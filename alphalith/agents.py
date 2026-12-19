@@ -201,6 +201,9 @@ def _parse_analyst(reply: str, name: str) -> AgentReport:
                 pass
             # 去掉 JSON 行，剩余为全文
             full_text = "\n".join(lines[:i]).strip()
+            # 纯 JSON 回复：没有正文，保留 JSON 里的 summary 字段
+            if not full_text and not summary:
+                summary = str(obj.get("summary", ""))[:200]
             break
 
     # ── 如果尾部没有 JSON，尝试全局 JSON 解析 ──
@@ -493,7 +496,10 @@ def run_research_manager(
             st = str(obj.get("stance", "neutral")).lower()
             if st in ("bullish", "bearish", "neutral"):
                 stance = st
-            confidence = max(0.0, min(1.0, float(obj.get("confidence", 0.5))))
+            try:
+                confidence = max(0.0, min(1.0, float(obj.get("confidence", 0.5))))
+            except (ValueError, TypeError):
+                pass
             key_points = [str(k) for k in obj.get("key_points", [])[:5]]
             full_text = "\n".join(lines[:i]).strip()
             break
@@ -575,8 +581,14 @@ def run_trader(
             act = str(obj.get("action", "hold")).lower()
             if act in ("buy", "sell", "hold"):
                 action = act
-            confidence = max(0.0, min(1.0, float(obj.get("confidence", 0.3))))
-            position_pct = max(0.0, min(1.0, float(obj.get("position_pct", 0.0))))
+            try:
+                confidence = max(0.0, min(1.0, float(obj.get("confidence", 0.3))))
+            except (ValueError, TypeError):
+                pass
+            try:
+                position_pct = max(0.0, min(1.0, float(obj.get("position_pct", 0.0))))
+            except (ValueError, TypeError):
+                pass
             entry_strategy = str(obj.get("entry_strategy", ""))
             reasoning = str(obj.get("reasoning", ""))
             full_text = "\n".join(lines[:i]).strip()
@@ -812,8 +824,14 @@ def run_fund_manager(
             act = str(obj.get("final_action", trader.action)).lower()
             if act in ("buy", "sell", "hold"):
                 action = act
-            confidence = max(0.0, min(1.0, float(obj.get("final_confidence", 0.3))))
-            position_pct = max(0.0, min(1.0, float(obj.get("final_position_pct", 0.0))))
+            try:
+                confidence = max(0.0, min(1.0, float(obj.get("final_confidence", 0.3))))
+            except (ValueError, TypeError):
+                pass
+            try:
+                position_pct = max(0.0, min(1.0, float(obj.get("final_position_pct", 0.0))))
+            except (ValueError, TypeError):
+                pass
             full_text = "\n".join(lines[:i]).strip()
             break
 

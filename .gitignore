@@ -8,6 +8,8 @@ build/
 .venv/
 .pytest_tmp/
 .pytest_cache/
+.coverage
+.coverage.*
 
 # IDE
 .idea/

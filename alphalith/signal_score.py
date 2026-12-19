@@ -220,15 +220,18 @@ def score_block_trade(trades: list) -> SignalScore:
     amt_score = min(total_amt / 2e9, 1.0) * 0.3  # 20亿以上 = 满分
 
     # 3. 机构买卖方向
+    # 真实 BlockTrade 字段为 buy_branch/sell_branch，兼容旧测试桩的 buyer/seller
+    def _branch(t, primary: str, fallback: str) -> str:
+        return getattr(t, primary, None) or getattr(t, fallback, "") or ""
+
+    def _is_inst(name: str) -> bool:
+        return "机构" in name or "基金" in name
+
     inst_buy = sum(
-        1
-        for t in trades
-        if t.buyer and ("机构" in t.buyer or "基金" in t.buyer)
+        1 for t in trades if _is_inst(_branch(t, "buy_branch", "buyer"))
     )
     inst_sell = sum(
-        1
-        for t in trades
-        if t.seller and ("机构" in t.seller or "基金" in t.seller)
+        1 for t in trades if _is_inst(_branch(t, "sell_branch", "seller"))
     )
 
     inst_dir_score = 0.0
@@ -266,12 +269,12 @@ def score_northbound(nb_summary: str, holding_pct: float = 0.0) -> SignalScore:
             source="northbound", score=0.0, detail="无北向资金数据"
         )
 
+    import re
+
     # 1. 解析日级流向
     day_score = 0.0
     if "北向资金" in nb_summary:
         # 格式：北向资金 -0.03亿  近3日 +0.12亿/震荡
-        import re
-
         day_match = re.search(r"北向资金\s*([+-]?\d+\.?\d*)\s*亿", nb_summary)
         if day_match:
             day_amt = float(day_match.group(1)) * 1e8  # 转为元
@@ -288,12 +291,12 @@ def score_northbound(nb_summary: str, holding_pct: float = 0.0) -> SignalScore:
             else:
                 day_score = -1.0
 
-    # 2. 近 N 日趋势（从 nb_summary 解析）
+    # 2. 近 N 日趋势（从 nb_summary 解析，兼容 "近3日 +4.0亿" 与 "近5日均值 +7.0亿"）
     trend_score = 0.0
-    if "近3日" in nb_summary:
-        import re
-
-        trend_match = re.search(r"近3日\s*([+-]?\d+\.?\d*)\s*亿", nb_summary)
+    if re.search(r"近\d+日", nb_summary):
+        trend_match = re.search(
+            r"近\d+日(?:均值)?\s*([+-]?\d+\.?\d*)\s*亿", nb_summary
+        )
         if trend_match:
             trend_amt = float(trend_match.group(1)) * 1e8
             if trend_amt > 3e8:
@@ -352,9 +355,14 @@ def score_unlock(events: list) -> SignalScore:
     # 计算未来 30 天总解禁占流通比
     import datetime
 
-    today = datetime.date.today()
+    # UnlockEvent.unlock_date 是 YYYY-MM-DD 字符串，也兼容 datetime.date 对象
+    def _date_key(value) -> str:
+        return value if isinstance(value, str) else value.strftime("%Y-%m-%d")
+
+    today_str = datetime.date.today().strftime("%Y-%m-%d")
     future_events = [
-        e for e in events if e.unlock_date and e.unlock_date >= today
+        e for e in events
+        if e.unlock_date and _date_key(e.unlock_date) >= today_str
     ]
 
     if not future_events:
@@ -363,18 +371,19 @@ def score_unlock(events: list) -> SignalScore:
         )
 
     # 取最近的解禁事件
-    nearest = min(future_events, key=lambda e: e.unlock_date)
+    nearest = min(future_events, key=lambda e: _date_key(e.unlock_date))
     ratio = nearest.ratio_of_float or 0.0
 
-    if ratio < 0.01:
+    # ratio 单位为百分比（UnlockEvent.ratio_of_float = 东财 FREE_RATIO）
+    if ratio < 1:
         score = 0.1
-    elif ratio < 0.03:
+    elif ratio < 3:
         score = -0.1
-    elif ratio < 0.05:
+    elif ratio < 5:
         score = -0.3
-    elif ratio < 0.08:
+    elif ratio < 8:
         score = -0.5
-    elif ratio < 0.10:
+    elif ratio < 10:
         score = -0.7
     else:
         score = -1.0
@@ -408,13 +417,20 @@ def score_hotboard(themes: list[str]) -> SignalScore:
     # 简单逻辑：有热点归因 = +0.3，无 = 0
     # 如果有「连续上榜」= +0.5
     score = 0.0
+    labels: list[str] = []
     for theme in themes:
-        if "连续" in theme or "持续" in theme:
+        label = (
+            theme if isinstance(theme, str)
+            else f"{theme[0]}×{theme[1]}" if isinstance(theme, tuple) and len(theme) >= 2
+            else str(theme)
+        )
+        labels.append(label)
+        if "连续" in label or "持续" in label:
             score = max(score, 0.5)
         else:
             score = max(score, 0.3)
 
-    detail = f"热点归因: {', '.join(themes[:3])}"
+    detail = f"热点归因: {', '.join(labels[:3])}"
 
     return SignalScore(
         source="hotboard",

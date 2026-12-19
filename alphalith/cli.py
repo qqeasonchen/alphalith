@@ -23,7 +23,10 @@ import sys
 from . import journal
 from .backtest import render_backtest, run_backtest, STRATEGIES, to_dict as backtest_to_dict
 from .core import analyze
-from .html_report import render_html as backtest_render_html, render_compare_html
+from .html_report import (
+    render_html as backtest_render_html,
+    render_compare_html as backtest_render_compare_html,
+)
 from .market import UnknownSymbolError
 from .report import render
 
@@ -241,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "compare":
         from .comparison import (
-            compare, render_compare_html, render_compare_text,
+            compare, render_compare_text, render_compare_html as render_cmp_html,
         )
         try:
             cmp_res = compare(args.symbols, depth=args.depth, persist=False)
@@ -256,7 +259,7 @@ def main(argv: list[str] | None = None) -> int:
             from pathlib import Path as _P
             p = _P(args.html).expanduser().resolve()
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(render_compare_html(cmp_res), encoding="utf-8")
+            p.write_text(render_cmp_html(cmp_res), encoding="utf-8")
             print(f"\n📄 跨市场对比 HTML 已生成：{p}")
         return 0 if cmp_res.rows else 1
 
@@ -322,7 +325,7 @@ def main(argv: list[str] | None = None) -> int:
             if args.strategy == "llm" or args.compare == "llm":
                 llm_review = _generate_llm_review(r, r2)
 
-            html = render_compare_html(r, r2, llm_review=llm_review)
+            html = backtest_render_compare_html(r, r2, llm_review=llm_review)
             p = _P(args.html).expanduser().resolve()
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(html, encoding="utf-8")

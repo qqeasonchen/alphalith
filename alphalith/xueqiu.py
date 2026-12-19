@@ -15,12 +15,12 @@ def _fetch_xueqiu_status(symbol: str, count: int = 10) -> list[dict]:
     https://xueqiu.com/statuses/search.json?count=10&comment=0&symbol=SH600519&source=all&page=1
     """
     code = symbol.split(".")[0].split(":")[-1]
-    # 判断市场
-    if symbol.upper().endswith((".SS", ".SZ")) or symbol.split(".")[0].isdigit():
-        prefix = "SH" if (code.startswith(("6", "9")) and not code.startswith("0")) else "SZ"
-        xq_symbol = f"{prefix}{code}"
-    elif ".HK" in symbol.upper():
+    # 判断市场（必须先判港股：0700.HK 的 code 也是纯数字，否则会被误判为深市）
+    if ".HK" in symbol.upper():
         xq_symbol = f"{code.zfill(5)}"
+    elif symbol.upper().endswith((".SS", ".SZ")) or code.isdigit():
+        prefix = "SH" if code.startswith(("6", "9")) else "SZ"
+        xq_symbol = f"{prefix}{code}"
     else:
         xq_symbol = code.upper()
 
