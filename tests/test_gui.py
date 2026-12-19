@@ -603,3 +603,228 @@ def test_start_gui_binds_and_serves(gui_paths, capsys):
         server.shutdown()
         server.server_close()
         thread.join(timeout=3)
+
+
+# ══════════════ v0.8 Marketplace / v1.0 Trading & Docs ══════════════
+def test_marketplace_endpoints(server, monkeypatch):
+    status, body, _ = server.request("GET", "/api/marketplace/strategies")
+    assert status == 200
+    ids = {x["id"] for x in body["strategies"]}
+    assert {"ma_cross", "golden_cross_volume", "rsi_reversal"} <= ids
+    assert body["total"] == len(body["strategies"])
+    sample = next(x for x in body["strategies"] if x["id"] == "golden_cross_volume")
+    assert sample["source"] == "community" and sample["installed"] is False
+    assert "rating" in sample and "rules" in sample
+
+    status, body, _ = server.request("GET", "/api/marketplace/strategies?source=community&q=rsi")
+    assert status == 200 and any(x["id"] == "rsi_reversal" for x in body["strategies"])
+    assert all(x["source"] == "community" for x in body["strategies"])
+
+    status, body, _ = server.request("POST", "/api/marketplace",
+                                     {"action": "install", "id": "golden_cross_volume"})
+    assert status == 200 and body["ok"] is True
+    assert body["manifest"]["source"] == "installed" and body["manifest"]["id"] == "golden_cross_volume"
+    status, body, _ = server.request("GET", "/api/marketplace/strategies?source=installed")
+    assert [x["id"] for x in body["strategies"]] == ["golden_cross_volume"]
+    assert body["strategies"][0]["installed"] is True
+
+    status, body, _ = server.request("POST", "/api/marketplace",
+                                     {"action": "rate", "id": "golden_cross_volume",
+                                      "stars": 5, "comment": "稳"})
+    assert status == 200 and body["rating"]["average"] == 5.0 and body["rating"]["count"] == 1
+    status, body, _ = server.request("POST", "/api/marketplace",
+                                     {"action": "rate", "id": "golden_cross_volume", "stars": "x"})
+    assert status == 400
+    status, body, _ = server.request("POST", "/api/marketplace",
+                                     {"action": "rate", "id": "golden_cross_volume", "stars": 9})
+    assert status == 400
+
+    status, body, _ = server.request("POST", "/api/marketplace",
+                                     {"action": "install", "id": "nope_strategy"})
+    assert status == 400
+    status, body, _ = server.request("POST", "/api/marketplace", {"action": "install"})
+    assert status == 400
+    status, body, _ = server.request("POST", "/api/marketplace",
+                                     {"action": "uninstall", "id": "golden_cross_volume"})
+    assert status == 200 and body["ok"] is True
+    status, body, _ = server.request("POST", "/api/marketplace",
+                                     {"action": "uninstall", "id": "golden_cross_volume"})
+    assert status == 404
+
+    monkeypatch.setattr("alphalith.marketplace.refresh_registry", lambda url=None: [])
+    status, body, _ = server.request("POST", "/api/marketplace", {"action": "refresh"})
+    assert status == 200 and body["ok"] is True and body["count"] == 0
+    status, body, _ = server.request("POST", "/api/marketplace", {"action": "bogus"})
+    assert status == 400
+
+
+def test_trading_endpoints(server, monkeypatch):
+    import alphalith.trading as tr
+
+    monkeypatch.setattr(tr, "quote_price", lambda symbol: 10.0)
+
+    status, body, _ = server.request("POST", "/api/trading",
+                                     {"action": "init", "account": "guiacc", "cash": 100000})
+    assert status == 200 and body["account"]["name"] == "guiacc" and body["account"]["cash"] == 100000
+
+    status, body, _ = server.request("GET", "/api/trading?account=guiacc")
+    assert status == 200 and body["summary"]["equity"] == 100000
+    assert body["positions"] == [] and body["orders"] == []
+    assert body["config"]["max_position_pct"] == 0.3
+
+    status, body, _ = server.request("POST", "/api/trading", {
+        "action": "order", "account": "guiacc", "symbol": "600519",
+        "side": "buy", "qty": 100, "price": 10.0,
+    })
+    assert status == 200 and body["ok"] is True and body["order"]["status"] == "filled"
+    status, body, _ = server.request("POST", "/api/trading", {
+        "action": "order", "account": "guiacc", "symbol": "600519",
+        "side": "sell", "qty": 100, "price": 11.0,
+    })
+    assert status == 200 and body["ok"] is False and "T+1" in body["order"]["note"]
+
+    status, body, _ = server.request("POST", "/api/trading", {
+        "action": "order", "account": "guiacc", "symbol": "600519", "side": "hold", "qty": 100})
+    assert status == 400
+    status, body, _ = server.request("POST", "/api/trading", {
+        "action": "order", "account": "guiacc", "side": "buy", "qty": 100})
+    assert status == 400
+    status, body, _ = server.request("POST", "/api/trading", {
+        "action": "order", "account": "guiacc", "symbol": "600519", "side": "buy", "qty": "abc"})
+    assert status == 400
+
+    status, body, _ = server.request("POST", "/api/trading", {
+        "action": "order", "account": "guiacc", "symbol": "600519",
+        "side": "buy", "qty": 100, "limit_price": 5.0,
+    })
+    assert status == 200 and body["ok"] is True and body["order"]["status"] == "open"
+    oid = body["order"]["id"]
+    status, body, _ = server.request("POST", "/api/trading",
+                                     {"action": "cancel", "account": "guiacc", "order_id": oid})
+    assert status == 200 and body["ok"] is True
+    status, body, _ = server.request("POST", "/api/trading",
+                                     {"action": "cancel", "account": "guiacc", "order_id": oid})
+    assert status == 404
+    status, body, _ = server.request("POST", "/api/trading",
+                                     {"action": "cancel", "account": "guiacc"})
+    assert status == 400
+
+    status, body, _ = server.request("POST", "/api/trading", {
+        "action": "config", "account": "guiacc",
+        "updates": {"max_position_pct": 0.5, "enforce_t1": False},
+    })
+    assert status == 200 and body["config"]["max_position_pct"] == 0.5
+    assert body["config"]["enforce_t1"] is False
+    status, body, _ = server.request("POST", "/api/trading",
+                                     {"action": "config", "account": "guiacc", "updates": "bad"})
+    assert status == 400
+    status, body, _ = server.request("POST", "/api/trading",
+                                     {"action": "config", "account": "guiacc", "updates": {"nope": 1}})
+    assert status == 400
+    status, body, _ = server.request("POST", "/api/trading",
+                                     {"action": "kill", "account": "guiacc", "on": True})
+    assert status == 200 and body["config"]["kill_switch"] is True
+
+    # WebhookBroker 实盘桥接分支
+    calls = {}
+
+    class FakeBroker:
+        def __init__(self, url, account="default", secret=""):
+            calls["init"] = (url, account, secret)
+
+        def submit_order(self, symbol, side, quantity, **kw):
+            calls["order"] = (symbol, side, quantity, kw)
+            return {"ok": True, "order_id": "GW1", "status": "filled",
+                    "filled_price": 10.0, "filled_qty": quantity, "message": "accepted"}
+
+    monkeypatch.setattr(tr, "WebhookBroker", FakeBroker)
+    status, body, _ = server.request("POST", "/api/trading", {
+        "action": "order", "account": "guiacc", "symbol": "NVDA",
+        "side": "buy", "qty": 10, "broker_url": "http://gw/order", "secret": "sec",
+    })
+    assert status == 200 and body["ok"] is True and body["result"]["order_id"] == "GW1"
+    assert calls["init"] == ("http://gw/order", "guiacc", "sec")
+    assert calls["order"][0] == "NVDA" and calls["order"][1] == "buy"
+
+    # WebhookBroker 实盘桥接分支
+    calls = {}
+
+    class FakeBroker:
+        def __init__(self, url, account="default", secret=""):
+            calls["init"] = (url, account, secret)
+
+        def submit_order(self, symbol, side, quantity, **kw):
+            calls["order"] = (symbol, side, quantity, kw)
+            return {"ok": True, "order_id": "GW1", "status": "filled",
+                    "filled_price": 10.0, "filled_qty": quantity, "message": "accepted"}
+
+    monkeypatch.setattr(tr, "WebhookBroker", FakeBroker)
+    status, body, _ = server.request("POST", "/api/trading", {
+        "action": "order", "account": "guiacc", "symbol": "NVDA",
+        "side": "buy", "qty": 10, "broker_url": "http://gw/order", "secret": "sec",
+    })
+    assert status == 200 and body["ok"] is True and body["result"]["order_id"] == "GW1"
+    assert calls["init"] == ("http://gw/order", "guiacc", "sec")
+    assert calls["order"][0] == "NVDA" and calls["order"][1] == "buy"
+
+    # 止盈触发自动卖出
+    monkeypatch.setattr(tr, "quote_price", lambda symbol: 13.0)
+    status, body, _ = server.request("POST", "/api/trading",
+                                     {"action": "exits", "account": "guiacc"})
+    assert status == 200 and len(body["results"]) == 1
+    assert body["results"][0]["trigger"] == "take_profit" and body["results"][0]["executed"] is True
+
+    # 策略信号执行
+    status, body, _ = server.request("POST", "/api/trading",
+                                     {"action": "kill", "account": "guiacc", "on": False})
+    assert status == 200 and body["config"]["kill_switch"] is False
+    monkeypatch.setattr(tr, "quote_price", lambda symbol: 10.0)
+    monkeypatch.setattr(tr, "decide_for_symbol", lambda *a, **k: {
+        "action": "buy", "confidence": 0.8, "reason": "sig"})
+    status, body, _ = server.request("POST", "/api/trading", {
+        "action": "run", "account": "guiacc", "symbols": "600519 NVDA",
+        "strategy": "unit", "days": 30,
+    })
+    assert status == 200 and len(body["results"]) == 2
+    assert body["results"][0]["executed"] is True
+    status, body, _ = server.request("POST", "/api/trading",
+                                     {"action": "run", "account": "guiacc", "symbols": "  "})
+    assert status == 400
+    status, body, _ = server.request("POST", "/api/trading", {"action": "bogus"})
+    assert status == 400
+
+
+def test_docs_endpoint(server, monkeypatch):
+    status, body, _ = server.request("GET", "/api/docs")
+    assert status == 200 and body["lang"] == "zh" and body["page"] == "index"
+    assert {x["code"] for x in body["langs"]} == {"zh", "en", "ja"}
+    assert "<h1" in body["html"] and "Alphalith" in body["html"]
+
+    status, body, _ = server.request("GET", "/api/docs?lang=en&page=trading")
+    assert status == 200 and body["lang"] == "en" and body["page"] == "trading"
+    assert "<h1" in body["html"]
+
+    status, body, _ = server.request("GET", "/api/docs?lang=ja&page=marketplace")
+    assert status == 200 and body["lang"] == "ja" and body["page"] == "marketplace"
+
+    status, body, _ = server.request("GET", "/api/docs?lang=xx")
+    assert status == 400
+    status, body, _ = server.request("GET", "/api/docs?lang=zh&page=nope")
+    assert status == 400
+
+    monkeypatch.setattr("alphalith.docs_site.available_langs", lambda: [])
+    status, body, _ = server.request("GET", "/api/docs")
+    assert status == 404
+
+
+def test_static_gui_has_v08_v10_pages(server):
+    status, html, _ = server.request("GET", "/")
+    assert status == 200
+    for page_id in ("page-marketplace", "page-trading", "page-docs"):
+        assert f'id="{page_id}"' in html
+    for nav in ("marketplace", "trading", "docs"):
+        assert f'data-page="{nav}"' in html
+    for fn in ("loadMarketplace", "installStrategy", "backtestMarketStrategy",
+               "loadTrading", "tradeOrder", "runTradingSignals", "loadDocs"):
+        assert f"function {fn}" in html
+    assert "v1.0.0" in html

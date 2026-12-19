@@ -611,6 +611,82 @@ class GuiHandler(BaseHTTPRequestHandler):
             self._send_json({"sources": custom})
             return
 
+        # ── v0.8 Strategy Marketplace ──
+        if path == "/api/marketplace/strategies":
+            try:
+                from .. import marketplace as mk
+                qs = parse_qs(parsed.query)
+                q = (qs.get("q", [""])[0] or "").strip()
+                tag = (qs.get("tag", [""])[0] or "").strip()
+                source = (qs.get("source", [""])[0] or "").strip()
+                installed_only = (qs.get("installed", ["0"])[0] or "0").lower() in ("1", "true", "yes")
+                items = mk.search(q, tag=tag, source=source)
+                if installed_only:
+                    items = [m for m in items if m.source == "installed"]
+                payload = []
+                for m in items:
+                    d = m.to_dict()
+                    d["source"] = m.source
+                    d["installed"] = m.source == "installed"
+                    d["rating"] = mk.rating_summary(m.id)
+                    payload.append(d)
+                self._send_json({"strategies": payload, "total": len(payload)})
+            except Exception as e:
+                self._send_error_json(str(e))
+            return
+
+        # ── v1.0 Docs reader ──
+        if path == "/api/docs":
+            try:
+                from .. import docs_site as ds
+                qs = parse_qs(parsed.query)
+                langs = ds.available_langs()
+                if not langs:
+                    self._send_error_json("未找到文档内容", 404)
+                    return
+                lang = (qs.get("lang", [langs[0]])[0] or langs[0]).strip()
+                if lang not in langs:
+                    self._send_error_json(f"不支持的语言：{lang}", 400)
+                    return
+                pages = ds.available_pages(lang)
+                page = (qs.get("page", [pages[0] if pages else "index"])[0] or "").strip()
+                if page not in pages:
+                    self._send_error_json(f"未知文档页：{page}", 400)
+                    return
+                md = ds.read_page(lang, page)
+                self._send_json({
+                    "langs": [{"code": k, "label": ds.LANGS[k]} for k in ds.LANGS if k in langs],
+                    "pages": pages,
+                    "lang": lang,
+                    "page": page,
+                    "html": ds.md_to_html(md),
+                })
+            except FileNotFoundError as e:
+                self._send_error_json(str(e) or "文档不存在", 404)
+            except Exception as e:
+                self._send_error_json(str(e))
+            return
+
+        # ── v1.0 Trading overview ──
+        if path == "/api/trading":
+            try:
+                from .. import trading as tr
+                qs = parse_qs(parsed.query)
+                account = (qs.get("account", ["default"])[0] or "default").strip() or "default"
+                summary = tr.account_summary(account, price_fn=tr.quote_price)
+                positions = tr.get_positions(account, price_fn=tr.quote_price)
+                orders = tr.get_orders(account, limit=100)
+                self._send_json({
+                    "account": account,
+                    "summary": summary,
+                    "positions": positions,
+                    "orders": orders,
+                    "config": tr.get_config(),
+                })
+            except Exception as e:
+                self._send_error_json(str(e))
+            return
+
         self._send_error_json("Not found", 404)
 
     def do_POST(self):
@@ -1349,6 +1425,151 @@ class GuiHandler(BaseHTTPRequestHandler):
                     self._send_json({"types": CONDITION_TYPES})
                 else:
                     self._send_error_json("Unknown action: " + action, 400)
+            except Exception as e:
+                self._send_error_json(str(e))
+            return
+
+        # ── v0.8 Strategy Marketplace actions ──
+        if path == "/api/marketplace":
+            from ..marketplace import MarketplaceError
+            try:
+                from .. import marketplace as mk
+                body = json.loads(self._read_body().decode("utf-8"))
+                action = str(body.get("action") or "").strip().lower()
+                sid = str(body.get("id") or "").strip()
+                if action == "install":
+                    if not sid:
+                        self._send_error_json("缺少策略 ID", 400)
+                        return
+                    m = mk.install(sid, force=bool(body.get("force")))
+                    self._send_json({"ok": True, "manifest": {**m.to_dict(), "source": m.source}})
+                elif action == "uninstall":
+                    if not sid:
+                        self._send_error_json("缺少策略 ID", 400)
+                        return
+                    ok = mk.uninstall(sid)
+                    if not ok:
+                        self._send_error_json(f"未安装：{sid}", 404)
+                        return
+                    self._send_json({"ok": True, "id": sid})
+                elif action == "rate":
+                    if not sid:
+                        self._send_error_json("缺少策略 ID", 400)
+                        return
+                    try:
+                        stars = int(body.get("stars"))
+                    except (TypeError, ValueError):
+                        self._send_error_json("评分需为 1-5 的整数", 400)
+                        return
+                    mk.rate(sid, stars, str(body.get("comment") or ""))
+                    self._send_json({"ok": True, "rating": mk.rating_summary(sid)})
+                elif action == "refresh":
+                    items = mk.refresh_registry(body.get("url") or None)
+                    self._send_json({"ok": True, "count": len(items),
+                                     "strategies": [m.to_dict() for m in items]})
+                else:
+                    self._send_error_json("未知操作：" + (action or "-"), 400)
+            except MarketplaceError as e:
+                self._send_error_json(str(e), 400)
+            except ValueError as e:
+                self._send_error_json(str(e), 400)
+            except Exception as e:
+                self._send_error_json(str(e))
+            return
+
+        # ── v1.0 Trading actions ──
+        if path == "/api/trading":
+            from ..market import UnknownSymbolError
+            from ..marketplace import MarketplaceError
+            try:
+                from .. import trading as tr
+                body = json.loads(self._read_body().decode("utf-8"))
+                action = str(body.get("action") or "").strip().lower()
+                account = str(body.get("account") or "default").strip() or "default"
+                if action == "init":
+                    reset = bool(body.get("reset") or body.get("force"))
+                    cash = body.get("cash", 100000)
+                    acc = tr.create_account(account, initial_cash=cash, reset=reset)
+                    self._send_json({"ok": True, "account": acc})
+                elif action == "order":
+                    side = str(body.get("side") or "").strip().lower()
+                    if side not in ("buy", "sell"):
+                        self._send_error_json("side 必须为 buy 或 sell", 400)
+                        return
+                    symbol = str(body.get("symbol") or "").strip()
+                    if not symbol:
+                        self._send_error_json("缺少标的代码", 400)
+                        return
+                    try:
+                        qty = float(body.get("qty", body.get("quantity")))
+                    except (TypeError, ValueError):
+                        self._send_error_json("数量必须为数字", 400)
+                        return
+                    raw_price = body.get("price")
+                    price = None if raw_price in (None, "") else float(raw_price)
+                    raw_limit = body.get("limit_price", body.get("limit"))
+                    limit_price = None if raw_limit in (None, "") else float(raw_limit)
+                    order_type = str(body.get("order_type") or ("limit" if limit_price is not None else "market"))
+                    broker_url = str(body.get("broker_url") or "").strip()
+                    if broker_url:
+                        broker = tr.WebhookBroker(broker_url, account=account, secret=str(body.get("secret") or ""))
+                        res = broker.submit_order(
+                            symbol, side, qty, order_type=order_type, limit_price=limit_price,
+                            reason=str(body.get("reason") or "GUI 手动下单"), account=account,
+                        )
+                        self._send_json({"ok": bool(res.get("ok")), "result": res})
+                        return
+                    order = tr.place_order(
+                        account, symbol, side, qty, price=price, order_type=order_type,
+                        limit_price=limit_price, reason=str(body.get("reason") or "GUI 手动下单"),
+                    )
+                    self._send_json({"ok": order.get("status") in ("filled", "open"), "order": order})
+                elif action == "cancel":
+                    try:
+                        oid = int(body.get("order_id", body.get("id")))
+                    except (TypeError, ValueError):
+                        self._send_error_json("缺少订单 ID", 400)
+                        return
+                    ok = tr.cancel_order(account, oid)
+                    if not ok:
+                        self._send_error_json("订单不存在或无法撤单", 404)
+                        return
+                    self._send_json({"ok": True, "order_id": oid})
+                elif action == "run":
+                    raw_syms = body.get("symbols", body.get("symbol", ""))
+                    if isinstance(raw_syms, str):
+                        symbols = [s for s in raw_syms.replace(",", " ").split() if s]
+                    elif isinstance(raw_syms, list):
+                        symbols = [str(s).strip() for s in raw_syms if str(s).strip()]
+                    else:
+                        symbols = []
+                    if not symbols:
+                        self._send_error_json("请至少指定一个标的", 400)
+                        return
+                    strategy = str(body.get("strategy") or "ma_cross").strip() or "ma_cross"
+                    days = int(body.get("days") or 90)
+                    results = tr.run_signals(account, symbols, strategy=strategy, days=days, price_fn=tr.quote_price)
+                    self._send_json({"ok": True, "results": results})
+                elif action == "exits":
+                    res = tr.check_exits(account, price_fn=tr.quote_price, auto=bool(body.get("auto", True)))
+                    self._send_json({"ok": True, "results": res})
+                elif action == "config":
+                    updates = body.get("updates")
+                    if updates is None:
+                        updates = body.get("config") or {}
+                    if not isinstance(updates, dict):
+                        self._send_error_json("配置更新必须为对象", 400)
+                        return
+                    cfg = tr.set_config(**updates)
+                    self._send_json({"ok": True, "config": cfg})
+                elif action == "kill":
+                    on = bool(body.get("on", True))
+                    cfg = tr.set_config(kill_switch=on)
+                    self._send_json({"ok": True, "config": cfg})
+                else:
+                    self._send_error_json("未知操作：" + (action or "-"), 400)
+            except (ValueError, MarketplaceError, UnknownSymbolError) as e:
+                self._send_error_json(str(e), 400)
             except Exception as e:
                 self._send_error_json(str(e))
             return

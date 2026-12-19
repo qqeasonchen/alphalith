@@ -659,6 +659,31 @@ a { color:inherit; text-decoration:none; }
 .signal-north{border-left-color:#10b981;background:rgba(16,185,129,0.06);}
 .signal-hot{border-left-color:#f59e0b;background:rgba(245,158,11,0.06);}
 .signal-unlock{border-left-color:#a855f7;background:rgba(168,85,247,0.06);}
+
+/* ====== v0.8 / v1.0 GUI additions ====== */
+.strategy-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:14px; }
+.strategy-card { background:var(--bg-card); border:1px solid var(--border-default); border-radius:10px; padding:16px; transition:border-color .2s; }
+.strategy-card:hover { border-color:var(--accent); }
+.strategy-card h4 { font-size:14px; font-weight:600; color:var(--text-primary); margin-bottom:4px; }
+.strategy-desc { font-size:12px; color:var(--text-secondary); line-height:1.6; margin:8px 0; min-height:34px; }
+.strategy-meta { font-size:11px; color:var(--text-tertiary); display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; align-items:center; }
+.strategy-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.page-msg { font-size:12px; margin:8px 0; min-height:18px; color:var(--text-secondary); }
+.page-msg.err { color:var(--red); }
+.page-msg.ok { color:var(--green); }
+.doc-body { font-size:13px; line-height:1.75; color:var(--text-secondary); background:var(--bg-card); border:1px solid var(--border-default); border-radius:10px; padding:22px 26px; }
+.doc-body h1 { font-size:22px; margin:8px 0 12px; color:var(--text-primary); }
+.doc-body h2 { font-size:17px; margin:20px 0 8px; color:var(--text-primary); border-bottom:1px solid var(--border-default); padding-bottom:6px; }
+.doc-body h3 { font-size:14px; margin:14px 0 6px; color:var(--text-primary); }
+.doc-body p { margin:8px 0; }
+.doc-body ul, .doc-body ol { margin:8px 0 8px 20px; }
+.doc-body li { margin:3px 0; }
+.doc-body code { background:var(--bg-elevated); padding:1px 5px; border-radius:4px; font-family:'SF Mono','Consolas',monospace; font-size:12px; color:var(--text-primary); }
+.doc-body pre { background:var(--bg-elevated); border:1px solid var(--border-default); border-radius:8px; padding:12px 14px; overflow-x:auto; margin:10px 0; }
+.doc-body pre code { background:transparent; padding:0; }
+.doc-body blockquote { border-left:3px solid var(--accent); padding:6px 12px; margin:10px 0; background:var(--accent-soft); border-radius:0 6px 6px 0; }
+.doc-body a { color:var(--accent-text); text-decoration:none; }
+.doc-body a:hover { text-decoration:underline; }
 </style>
 </head>
 <body>
@@ -726,7 +751,7 @@ a { color:inherit; text-decoration:none; }
   <!-- ====== SIDEBAR ====== -->
   <aside class="app-sidebar" id="sidebar">
     <div class="sidebar-logo">
-      <div><span class="logo-text">Alphalith</span><span class="logo-sub">v0.4.0</span></div>
+      <div><span class="logo-text">Alphalith</span><span class="logo-sub">v1.0.0</span></div>
     </div>
     <nav class="sidebar-menu-wrap" id="sidebarMenu">
       <div class="menu-item active" data-page="research">
@@ -736,6 +761,10 @@ a { color:inherit; text-decoration:none; }
       <div class="menu-item" data-page="backtest">
         <span class="menu-icon">📈</span>
         <span class="menu-label">策略回测</span>
+      </div>
+      <div class="menu-item" data-page="marketplace">
+        <span class="menu-icon">🛒</span>
+        <span class="menu-label">策略市场</span>
       </div>
       <div class="menu-item" data-page="dashboard">
         <span class="menu-icon">📊</span>
@@ -760,6 +789,10 @@ a { color:inherit; text-decoration:none; }
         <span class="menu-icon">💼</span>
         <span class="menu-label">持仓追踪</span>
       </div>
+      <div class="menu-item" data-page="trading">
+        <span class="menu-icon">💹</span>
+        <span class="menu-label">模拟实盘</span>
+      </div>
       <div class="menu-item" data-page="sentiment">
         <span class="menu-icon">📰</span>
         <span class="menu-label">舆情分析</span>
@@ -767,6 +800,10 @@ a { color:inherit; text-decoration:none; }
       <div class="menu-item" data-page="alerts">
         <span class="menu-icon">🔔</span>
         <span class="menu-label">预警通知</span>
+      </div>
+      <div class="menu-item" data-page="docs">
+        <span class="menu-icon">📚</span>
+        <span class="menu-label">文档中心</span>
       </div>
       <div class="menu-divider"></div>
       <div class="menu-item" data-page="settings">
@@ -782,7 +819,7 @@ a { color:inherit; text-decoration:none; }
           <div class="user-status" id="userStatus">● 请先登录</div>
         </div>
       </div>
-      <div class="version">Alphalith v0.4.1 · 7层13节点 AI 投研引擎</div>
+      <div class="version">Alphalith v1.0.0 · 7层13节点 AI 投研引擎</div>
     </div>
   </aside>
 
@@ -1052,6 +1089,126 @@ a { color:inherit; text-decoration:none; }
   <div class="result-area" id="cmpResult"></div>
 </div>
 
+<!-- ====== 策略市场 (v0.8) ====== -->
+<div class="page-view fade-in" id="page-marketplace">
+  <div class="page-header">
+    <h2>🛒 策略市场</h2>
+    <p>内置 / 规则 DSL / 插件策略目录：搜索、安装、评分、刷新远程索引；安装后可直接回测，也可用于实盘策略信号。</p>
+  </div>
+  <div class="action-bar" style="flex-wrap:wrap">
+    <input type="text" class="action-input" id="mkQuery" placeholder="搜索策略 ID / 名称 / 作者 / 标签" style="width:220px" onkeydown="if(event.key==='Enter') loadMarketplace()">
+    <select class="action-select" id="mkSource" onchange="loadMarketplace()">
+      <option value="">全部来源</option>
+      <option value="builtin">内置</option>
+      <option value="community">社区</option>
+      <option value="installed">已安装</option>
+      <option value="remote">远程</option>
+    </select>
+    <button class="btn-primary" onclick="loadMarketplace()">🔍 搜索</button>
+    <button class="btn-secondary" onclick="refreshMarketplace()">🔄 刷新远程索引</button>
+  </div>
+  <div class="action-bar" style="flex-wrap:wrap">
+    <label>回测标的</label>
+    <input type="text" class="action-input" id="mkBtSymbol" value="600519" placeholder="600519 / NVDA" style="width:120px">
+    <label>回测天数</label>
+    <input type="number" class="action-input" id="mkBtDays" value="180" style="width:80px">
+    <span style="font-size:11px;color:var(--text-tertiary)">点击策略卡片上的「▶ 回测」，使用这里设置的标的与周期</span>
+  </div>
+  <div class="page-msg" id="mkMsg"></div>
+  <div class="result-area" id="marketplaceResult">
+    <div class="empty-state"><p>点击「搜索」加载策略目录</p></div>
+  </div>
+  <div id="mkBacktestResult" style="margin-top:14px"></div>
+</div>
+
+<!-- ====== 模拟实盘 (v1.0) ====== -->
+<div class="page-view fade-in" id="page-trading">
+  <div class="page-header">
+    <h2>💹 模拟实盘</h2>
+    <p>模拟盘 SQLite 账本：市价 / 限价订单、佣金印花税过户费滑点、A股 100 股整数倍与 T+1、风控熔断、止损止盈、策略信号自动执行。</p>
+  </div>
+  <div class="action-bar" style="flex-wrap:wrap">
+    <label>账户</label>
+    <input type="text" class="action-input" id="trAccount" value="default" style="width:120px">
+    <label>初始资金</label>
+    <input type="number" class="action-input" id="trCash" value="100000" style="width:110px">
+    <button class="btn-primary" onclick="initTrading(false)">＋ 初始化账户</button>
+    <button class="btn-secondary" onclick="initTrading(true)">♻️ 重置账户</button>
+    <button class="btn-secondary" onclick="loadTrading()">🔄 刷新</button>
+    <button class="btn-secondary" id="btnTrKill" onclick="toggleKill()">🛑 熔断开关</button>
+  </div>
+  <div class="page-msg" id="trMsg"></div>
+  <div class="stats-grid" id="trStats" style="grid-template-columns:repeat(6,1fr)">
+    <div class="stat-card"><div class="stat-title">现金</div><div class="stat-value" id="trCashVal" style="font-size:18px">-</div></div>
+    <div class="stat-card"><div class="stat-title">持仓市值</div><div class="stat-value" id="trMvVal" style="font-size:18px">-</div></div>
+    <div class="stat-card"><div class="stat-title">总权益</div><div class="stat-value" id="trEquityVal" style="font-size:18px">-</div></div>
+    <div class="stat-card"><div class="stat-title">总收益率</div><div class="stat-value" id="trReturnVal" style="font-size:18px">-</div></div>
+    <div class="stat-card"><div class="stat-title">已实现盈亏</div><div class="stat-value" id="trRealizedVal" style="font-size:18px">-</div></div>
+    <div class="stat-card"><div class="stat-title">浮动盈亏</div><div class="stat-value" id="trUnrealizedVal" style="font-size:18px">-</div></div>
+  </div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px">
+    <div class="card">
+      <div class="card-header"><h3>📝 手动下单</h3><span style="font-size:11px;color:var(--text-tertiary)">A股买入按 100 股整数倍</span></div>
+      <div class="card-body" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        <div><div class="stat-title" style="margin-bottom:4px">标的</div><input class="action-input" id="trSymbol" placeholder="600519 / NVDA" style="width:130px"></div>
+        <div><div class="stat-title" style="margin-bottom:4px">数量(股)</div><input class="action-input" id="trQty" type="number" value="100" style="width:90px"></div>
+        <div><div class="stat-title" style="margin-bottom:4px">价格(留空取行情)</div><input class="action-input" id="trPrice" type="number" step="0.01" placeholder="市价" style="width:110px"></div>
+        <div><div class="stat-title" style="margin-bottom:4px">限价(可选)</div><input class="action-input" id="trLimit" type="number" step="0.01" placeholder="限价单" style="width:100px"></div>
+        <button class="btn-primary" onclick="tradeOrder('buy')">买入</button>
+        <button class="btn-secondary" onclick="tradeOrder('sell')">卖出</button>
+        <div style="flex-basis:100%;display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-top:2px">
+          <div><div class="stat-title" style="margin-bottom:4px">券商网关 URL（可选，走 WebhookBroker 实盘桥接）</div><input class="action-input" id="trBrokerUrl" placeholder="http://127.0.0.1:9000/order" style="width:230px"></div>
+          <div><div class="stat-title" style="margin-bottom:4px">网关密钥（可选）</div><input class="action-input" id="trBrokerSecret" type="password" placeholder="X-Alphalith-Secret" style="width:140px"></div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header"><h3>⚙️ 风控参数</h3><span style="font-size:11px;color:var(--text-tertiary)">保存后立即生效</span></div>
+      <div class="card-body" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+        <div><div class="stat-title" style="margin-bottom:4px">单票仓位上限</div><input class="action-input" id="trCfgPos" type="number" step="0.05" style="width:76px"></div>
+        <div><div class="stat-title" style="margin-bottom:4px">止损比例</div><input class="action-input" id="trCfgSL" type="number" step="0.01" style="width:76px"></div>
+        <div><div class="stat-title" style="margin-bottom:4px">止盈比例</div><input class="action-input" id="trCfgTP" type="number" step="0.01" style="width:76px"></div>
+        <div><div class="stat-title" style="margin-bottom:4px">单笔预算比例</div><input class="action-input" id="trCfgSize" type="number" step="0.05" style="width:90px"></div>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary);cursor:pointer"><input type="checkbox" id="trCfgT1"> 强制 T+1</label>
+        <button class="btn-primary" onclick="saveTradingConfig()">保存参数</button>
+      </div>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-header"><h3>🤖 策略信号执行</h3><span style="font-size:11px;color:var(--text-tertiary)">策略 ID 可填 ma_cross / golden_cross_volume / analyze 等</span></div>
+    <div class="card-body" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+      <div><div class="stat-title" style="margin-bottom:4px">标的列表（空格或逗号分隔）</div><input class="action-input" id="trRunSymbols" placeholder="600519 NVDA" style="width:200px"></div>
+      <div><div class="stat-title" style="margin-bottom:4px">策略</div><input class="action-input" id="trRunStrategy" value="ma_cross" style="width:150px"></div>
+      <div><div class="stat-title" style="margin-bottom:4px">历史天数</div><input class="action-input" id="trRunDays" type="number" value="90" style="width:80px"></div>
+      <button class="btn-primary" onclick="runTradingSignals()">▶ 运行策略信号</button>
+      <button class="btn-secondary" onclick="runTradingExits()">🛡 检查止损止盈</button>
+    </div>
+    <div id="trRunResult" style="padding:0 20px 16px"></div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="card-header"><h3>📊 当前持仓</h3></div>
+    <div id="trPositions" class="card-body" style="padding:0"></div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h3>🧾 订单记录</h3><span style="font-size:11px;color:var(--text-tertiary)">最近 100 条</span></div>
+    <div id="trOrders" class="card-body" style="padding:0"></div>
+  </div>
+</div>
+
+<!-- ====== 文档中心 (v1.0 多语言) ====== -->
+<div class="page-view fade-in" id="page-docs">
+  <div class="page-header">
+    <h2>📚 文档中心</h2>
+    <p>简体中文 / English / 日本語 三语文档：总览与快速开始、策略市场、模拟实盘交易。</p>
+  </div>
+  <div class="action-bar" id="docsNav" style="flex-wrap:wrap;gap:8px">
+    <button class="btn-secondary btn-sm" onclick="loadDocs()">🔄 加载文档</button>
+  </div>
+  <div class="result-area" id="docsContent">
+    <div class="empty-state"><p>点击「加载文档」查看多语言使用文档</p></div>
+  </div>
+</div>
+
 <!-- ====== 系统配置 ====== -->
 <div class="page-view fade-in" id="page-settings">
   <div class="page-header">
@@ -1207,7 +1364,7 @@ a { color:inherit; text-decoration:none; }
         <button class="send-btn" id="sendBtn" onclick="sendMessage()">↑</button>
       </div>
       <div class="input-footer" style="font-size:10px;margin-top:2px">
-        <span style="font-size:10px">内容由 AI 生成 · Alphalith v0.2.1</span>
+        <span style="font-size:10px">内容由 AI 生成 · Alphalith v1.0.0</span>
       </div>
     </div>
   <div id="formatHint" style="display:none;position:fixed;bottom:60px;left:50%;transform:translateX(-50%);background:var(--bg-card);border:1px solid var(--border-default);border-radius:8px;padding:6px 14px;font-size:11px;color:var(--text-secondary);z-index:999;box-shadow:0 4px 16px rgba(0,0,0,0.3);pointer-events:none;"></div>
@@ -1280,10 +1437,10 @@ const S = {
 };
 
 const pageTitles = {
-  research:'投研分析', backtest:'策略回测', dashboard:'投研面板',
+  research:'投研分析', backtest:'策略回测', marketplace:'策略市场', dashboard:'投研面板',
   history:'决策历史', compare:'对比分析', watchlist:'自选股',
-  portfolio:'持仓追踪', sentiment:'舆情分析', alerts:'预警通知',
-  settings:'系统配置'
+  portfolio:'持仓追踪', trading:'模拟实盘', sentiment:'舆情分析', alerts:'预警通知',
+  docs:'文档中心', settings:'系统配置'
 };
 
 // ============================================================
@@ -1305,6 +1462,9 @@ function switchPage(page) {
   if (page === 'portfolio') loadPortfolio();
   if (page === 'alerts') loadAlerts();
   if (page === 'dashboard') checkAlertsSilent();
+  if (page === 'marketplace') loadMarketplace();
+  if (page === 'trading') loadTrading();
+  if (page === 'docs') loadDocs();
   setTimeout(disposeCharts, 50);
   // Format hint for symbol inputs
 
@@ -1852,9 +2012,8 @@ function renderAnalyze(data) {
     <div class="report-document">
       ${sections.join('\n')}
     </div>
-    <div class="report-footer">📜 决策已封存于立石（Sealed in the Bedrock） · Alphalith v0.4.1</div>
+    <div class="report-footer">📜 决策已封存于立石（Sealed in the Bedrock） · Alphalith v1.0.0</div>
   `;
-}
 }
 
 function exportAdp() {
@@ -3088,6 +3247,476 @@ function showAccountMenu() {
 
 function closeAccountMenu() {
   document.getElementById('accountMenu').classList.remove('show');
+}
+
+// ============================================================
+// v0.8 STRATEGY MARKETPLACE
+// ============================================================
+const MK = { strategies: [] };
+
+async function _apiPostMsg(path, payload) {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(payload || {}),
+  });
+  let data = null;
+  try { data = await res.json(); } catch (e) {}
+  if (!res.ok) throw new Error((data && (data.error || data.message)) || ('HTTP ' + res.status));
+  return data;
+}
+
+function _setPageMsg(id, text, kind) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text || '';
+  el.className = 'page-msg' + (kind ? ' ' + kind : '');
+}
+
+function _fmtMoney(v) {
+  const n = Number(v || 0);
+  return (n < 0 ? '-¥' : '¥') + Math.abs(n).toLocaleString('zh-CN', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+function _fmtNum(v, digits) {
+  return Number(v || 0).toFixed(digits == null ? 2 : digits);
+}
+
+async function loadMarketplace() {
+  const qEl = document.getElementById('mkQuery');
+  const srcEl = document.getElementById('mkSource');
+  const params = new URLSearchParams();
+  const q = qEl ? qEl.value.trim() : '';
+  const src = srcEl ? srcEl.value : '';
+  if (q) params.set('q', q);
+  if (src) params.set('source', src);
+  _setPageMsg('mkMsg', '⏳ 加载策略目录...', '');
+  try {
+    const url = '/api/marketplace/strategies' + (params.toString() ? '?' + params.toString() : '');
+    const data = await apiGet(url);
+    MK.strategies = data.strategies || [];
+    renderMarketplace();
+    _setPageMsg('mkMsg', `共 ${data.total != null ? data.total : MK.strategies.length} 个策略`, 'ok');
+  } catch (e) {
+    _setPageMsg('mkMsg', '❌ 加载失败：' + e.message, 'err');
+  }
+}
+
+function renderMarketplace() {
+  const box = document.getElementById('marketplaceResult');
+  if (!box) return;
+  if (!MK.strategies.length) {
+    box.innerHTML = '<div class="empty-state"><p>没有匹配的策略</p></div>';
+    return;
+  }
+  box.innerHTML = '<div class="strategy-grid">' + MK.strategies.map(m => {
+    const rating = m.rating || {average: 0, count: 0};
+    const src = m.source || '';
+    const srcCls = src === 'installed' ? 'tag-green' : (src === 'builtin' ? 'tag-blue' : (src === 'community' ? 'tag-teal' : 'tag-amber'));
+    const kindLabel = m.kind === 'rule' ? '规则 DSL' : (m.kind === 'plugin' ? '插件' : '内置');
+    const tags = (m.tags || []).slice(0, 5).map(t => `<span class="tag" style="background:var(--bg-hover);color:var(--text-secondary)">${escHtml(t)}</span>`).join(' ');
+    const ratingText = rating.count ? `★ ${Number(rating.average).toFixed(2)} (${rating.count} 人)` : '暂无评分';
+    const actions = [];
+    if (m.installed) {
+      actions.push(`<button class="btn-secondary btn-sm" onclick="uninstallStrategy('${escHtml(m.id)}')">卸载</button>`);
+    } else if (m.kind !== 'builtin' && src !== 'builtin') {
+      actions.push(`<button class="btn-primary btn-sm" onclick="installStrategy('${escHtml(m.id)}')">安装</button>`);
+    }
+    actions.push(`<button class="btn-secondary btn-sm" onclick="rateStrategy('${escHtml(m.id)}')">评分</button>`);
+    actions.push(`<button class="btn-secondary btn-sm" onclick="backtestMarketStrategy('${escHtml(m.id)}')">▶ 回测</button>`);
+    return `<div class="strategy-card">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+        <div><h4>${escHtml(m.name || m.id)}</h4><div class="strategy-meta"><code>${escHtml(m.id)}</code><span>${escHtml(m.author || '-')}</span><span>v${escHtml(m.version || '1.0.0')}</span></div></div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;justify-content:flex-end"><span class="tag ${srcCls}">${escHtml(src || '-')}</span><span class="tag tag-amber">${escHtml(kindLabel)}</span></div>
+      </div>
+      <div class="strategy-desc">${escHtml(m.description || '（暂无描述）')}</div>
+      <div class="strategy-meta"><span>${escHtml(ratingText)}</span>${tags}</div>
+      <div class="strategy-actions">${actions.join('')}</div>
+    </div>`;
+  }).join('') + '</div>';
+}
+
+async function installStrategy(id) {
+  try {
+    await _apiPostMsg('/api/marketplace', {action: 'install', id});
+    await loadMarketplace();
+    _setPageMsg('mkMsg', '✅ 已安装：' + id, 'ok');
+  } catch (e) {
+    _setPageMsg('mkMsg', '❌ 安装失败：' + e.message, 'err');
+  }
+}
+
+async function uninstallStrategy(id) {
+  try {
+    await _apiPostMsg('/api/marketplace', {action: 'uninstall', id});
+    await loadMarketplace();
+    _setPageMsg('mkMsg', '✅ 已卸载：' + id, 'ok');
+  } catch (e) {
+    _setPageMsg('mkMsg', '❌ 卸载失败：' + e.message, 'err');
+  }
+}
+
+async function rateStrategy(id) {
+  const raw = prompt('给策略 ' + id + ' 评分（1-5 星）', '5');
+  if (raw === null) return;
+  const stars = parseInt(raw, 10);
+  if (!(stars >= 1 && stars <= 5)) {
+    _setPageMsg('mkMsg', '❌ 评分需为 1-5 的整数', 'err');
+    return;
+  }
+  const comment = prompt('可选：写一句评价', '');
+  if (comment === null) return;
+  try {
+    await _apiPostMsg('/api/marketplace', {action: 'rate', id, stars, comment});
+    await loadMarketplace();
+    _setPageMsg('mkMsg', '✅ 已评分：' + id + ' ★' + stars, 'ok');
+  } catch (e) {
+    _setPageMsg('mkMsg', '❌ 评分失败：' + e.message, 'err');
+  }
+}
+
+async function refreshMarketplace() {
+  _setPageMsg('mkMsg', '⏳ 刷新远程市场索引...', '');
+  try {
+    const data = await _apiPostMsg('/api/marketplace', {action: 'refresh'});
+    await loadMarketplace();
+    _setPageMsg('mkMsg', '✅ 远程索引已刷新：' + (data.count || 0) + ' 个策略', 'ok');
+  } catch (e) {
+    _setPageMsg('mkMsg', '❌ 刷新失败：' + e.message, 'err');
+  }
+}
+
+async function backtestMarketStrategy(id) {
+  const symEl = document.getElementById('mkBtSymbol');
+  const daysEl = document.getElementById('mkBtDays');
+  const symbol = (symEl && symEl.value.trim()) || '600519';
+  const days = parseInt((daysEl && daysEl.value) || '180', 10) || 180;
+  const box = document.getElementById('mkBacktestResult');
+  if (!box) return;
+  box.innerHTML = '<div class="card"><div class="card-body" style="color:var(--text-secondary)">⏳ 正在回测 ' + escHtml(symbol) + ' × ' + escHtml(id) + '...</div></div>';
+  try {
+    const data = await _apiPostMsg('/api/backtest', {symbol, strategy: id, period_days: days, horizon: 10});
+    const metrics = [
+      ['总收益率%', Number(data.total_pnl || 0)],
+      ['最大回撤%', Math.abs(Number(data.max_drawdown || 0)) * 100],
+      ['Sharpe', Number(data.sharpe || 0)],
+      ['胜率%', Number(data.win_rate || 0) * 100],
+      ['买入持有%', Number(data.buy_hold_return || 0) * 100],
+      ['Alpha%', Number(data.alpha_vs_bh || 0) * 100],
+      ['交易笔数', (data.trades || []).length],
+      ['K线数', data.bars || 0],
+    ];
+    const cards = metrics.map(([label, val]) => `<div class="metric-card"><div class="metric-label">${label}</div><div class="metric-value">${_fmtNum(val, 2)}</div></div>`).join('');
+    box.innerHTML = `<div class="card">
+      <div class="card-header"><h3>📈 回测结果 — ${escHtml(data.symbol || symbol)} · ${escHtml(id)}</h3><span style="font-size:11px;color:var(--text-tertiary)">持有 ${escHtml(String(data.horizon || 10))} 日</span></div>
+      <div class="card-body"><div class="metrics-grid">${cards}</div></div>
+    </div>`;
+  } catch (e) {
+    box.innerHTML = '<div class="card"><div class="card-body" style="color:var(--red)">❌ 回测失败：' + escHtml(e.message) + '</div></div>';
+  }
+}
+
+// ============================================================
+// v1.0 PAPER TRADING
+// ============================================================
+const TRSTATE = {data: null, account: 'default'};
+
+function tradingAccount() {
+  const el = document.getElementById('trAccount');
+  return (el && el.value.trim()) || 'default';
+}
+
+function _trSetText(id, text, color) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = text;
+  if (color) el.style.color = color;
+}
+
+async function loadTrading() {
+  const account = tradingAccount();
+  _setPageMsg('trMsg', '⏳ 加载账户...', '');
+  try {
+    const data = await apiGet('/api/trading?account=' + encodeURIComponent(account));
+    TRSTATE.data = data;
+    TRSTATE.account = data.account || account;
+    renderTrading();
+    _setPageMsg('trMsg', '账户：' + TRSTATE.account + ' · 持仓 ' + ((data.positions || []).length) + ' 个 · 订单 ' + ((data.orders || []).length) + ' 条', '');
+  } catch (e) {
+    _setPageMsg('trMsg', '❌ 加载失败：' + e.message, 'err');
+  }
+}
+
+function renderTrading() {
+  const d = TRSTATE.data || {};
+  const s = d.summary || {};
+  const cfg = d.config || {};
+  _trSetText('trCashVal', _fmtMoney(s.cash));
+  _trSetText('trMvVal', _fmtMoney(s.market_value));
+  _trSetText('trEquityVal', _fmtMoney(s.equity));
+  const ret = Number(s.total_return_pct || 0);
+  _trSetText('trReturnVal', (ret >= 0 ? '+' : '') + ret.toFixed(2) + '%', ret >= 0 ? 'var(--red)' : 'var(--green)');
+  const realized = Number(s.realized_pnl || 0);
+  _trSetText('trRealizedVal', _fmtMoney(realized), realized >= 0 ? 'var(--red)' : 'var(--green)');
+  const unrealized = Number(s.unrealized_pnl || 0);
+  _trSetText('trUnrealizedVal', _fmtMoney(unrealized), unrealized >= 0 ? 'var(--red)' : 'var(--green)');
+
+  const killBtn = document.getElementById('btnTrKill');
+  if (killBtn) killBtn.textContent = cfg.kill_switch ? '🛑 熔断：已开启' : '🟢 熔断：关闭';
+
+  const setVal = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null) el.value = v; };
+  setVal('trCfgPos', cfg.max_position_pct);
+  setVal('trCfgSL', cfg.stop_loss_pct);
+  setVal('trCfgTP', cfg.take_profit_pct);
+  setVal('trCfgSize', cfg.trade_size_pct);
+  const t1 = document.getElementById('trCfgT1');
+  if (t1) t1.checked = !!cfg.enforce_t1;
+
+  const posBox = document.getElementById('trPositions');
+  const positions = d.positions || [];
+  if (posBox) {
+    if (!positions.length) {
+      posBox.innerHTML = '<div style="padding:18px 20px;color:var(--text-tertiary);font-size:13px">暂无持仓</div>';
+    } else {
+      const rows = positions.map(p => {
+        const pnl = Number(p.unrealized_pnl || 0);
+        const pnlPct = Number(p.unrealized_pnl_pct || 0);
+        const cls = pnl >= 0 ? 'price-up' : 'price-down';
+        return `<tr>
+          <td><strong>${escHtml(p.symbol)}</strong></td>
+          <td>${_fmtNum(p.quantity, 0)}</td>
+          <td>${_fmtNum(p.available_qty, 0)}</td>
+          <td>${_fmtNum(p.avg_cost, 3)}</td>
+          <td>${_fmtNum(p.price, 3)}</td>
+          <td>${_fmtMoney(p.market_value)}</td>
+          <td class="${cls}">${_fmtMoney(pnl)} (${pnlPct >= 0 ? '+' : ''}${pnlPct.toFixed(2)}%)</td>
+        </tr>`;
+      }).join('');
+      posBox.innerHTML = `<table class="data-table"><thead><tr><th>标的</th><th>数量</th><th>可用</th><th>成本</th><th>现价</th><th>市值</th><th>浮动盈亏</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+  }
+
+  const ordBox = document.getElementById('trOrders');
+  const orders = d.orders || [];
+  if (ordBox) {
+    if (!orders.length) {
+      ordBox.innerHTML = '<div style="padding:18px 20px;color:var(--text-tertiary);font-size:13px">暂无订单</div>';
+    } else {
+      const badge = status => {
+        const cls = status === 'filled' ? 'tag-green' : (status === 'open' ? 'tag-amber' : (status === 'rejected' ? 'tag-red' : 'tag-blue'));
+        return `<span class="tag ${cls}">${escHtml(status)}</span>`;
+      };
+      const rows = orders.map(o => {
+        const cancelBtn = o.status === 'open'
+          ? `<button class="btn-secondary btn-sm" onclick="cancelTradingOrder(${Number(o.id)})">撤单</button>` : '';
+        const price = o.filled_price != null ? _fmtNum(o.filled_price, 3) : (o.limit_price != null ? '限价 ' + _fmtNum(o.limit_price, 3) : '-');
+        return `<tr>
+          <td>#${Number(o.id)}</td>
+          <td class="${o.side === 'buy' ? 'price-up' : 'price-down'}">${o.side === 'buy' ? '买入' : '卖出'}</td>
+          <td>${escHtml(o.symbol)}</td>
+          <td>${_fmtNum(o.quantity, 0)}</td>
+          <td>${price}</td>
+          <td>${badge(o.status)}</td>
+          <td>${_fmtNum(o.fee, 2)} / ${_fmtNum(o.tax, 2)}</td>
+          <td style="max-width:220px;white-space:normal">${escHtml(o.note || o.reason || '')}</td>
+          <td>${cancelBtn}</td>
+        </tr>`;
+      }).join('');
+      ordBox.innerHTML = `<table class="data-table"><thead><tr><th>ID</th><th>方向</th><th>标的</th><th>数量</th><th>价格</th><th>状态</th><th>费用/税</th><th>备注</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table>`;
+    }
+  }
+}
+
+async function initTrading(reset) {
+  const account = tradingAccount();
+  const cash = parseFloat(document.getElementById('trCash').value) || 100000;
+  if (reset && !confirm('确定重置账户「' + account + '」？持仓与订单将全部清空。')) return;
+  try {
+    await _apiPostMsg('/api/trading', {action: 'init', account, cash, reset: !!reset});
+    await loadTrading();
+    _setPageMsg('trMsg', '✅ 账户已就绪：' + account, 'ok');
+  } catch (e) {
+    _setPageMsg('trMsg', '❌ 初始化失败：' + e.message, 'err');
+  }
+}
+
+async function tradeOrder(side) {
+  const account = tradingAccount();
+  const symbol = (document.getElementById('trSymbol').value || '').trim();
+  const qty = parseFloat(document.getElementById('trQty').value);
+  if (!symbol) { _setPageMsg('trMsg', '❌ 请填写标的代码', 'err'); return; }
+  if (!(qty > 0)) { _setPageMsg('trMsg', '❌ 数量必须大于 0', 'err'); return; }
+  const payload = {action: 'order', account, symbol, side, qty};
+  const priceRaw = (document.getElementById('trPrice').value || '').trim();
+  const limitRaw = (document.getElementById('trLimit').value || '').trim();
+  if (priceRaw !== '') payload.price = parseFloat(priceRaw);
+  if (limitRaw !== '') payload.limit_price = parseFloat(limitRaw);
+  const brokerUrl = (document.getElementById('trBrokerUrl').value || '').trim();
+  if (brokerUrl) {
+    payload.broker_url = brokerUrl;
+    payload.secret = (document.getElementById('trBrokerSecret').value || '').trim();
+  }
+  try {
+    const r = await _apiPostMsg('/api/trading', payload);
+    let msg, kind;
+    if (r.result) {
+      const br = r.result;
+      if (r.ok) {
+        msg = '✅ 网关已受理：' + (br.order_id || '') + ' [' + (br.status || '') + '] ' + (br.message || '');
+        kind = 'ok';
+      } else {
+        msg = '⚠️ 网关下单失败：' + (br.error || br.message || '未知原因');
+        kind = 'err';
+      }
+    } else if (r.ok) {
+      msg = '✅ ' + (side === 'buy' ? '买入' : '卖出') + '已成交/挂单：' + ((r.order && r.order.symbol) || symbol);
+      kind = 'ok';
+    } else {
+      msg = '⚠️ 订单被拒绝：' + ((r.order && r.order.note) || '未知原因');
+      kind = 'err';
+    }
+    await loadTrading();
+    _setPageMsg('trMsg', msg, kind);
+  } catch (e) {
+    _setPageMsg('trMsg', '❌ 下单失败：' + e.message, 'err');
+  }
+}
+
+async function cancelTradingOrder(id) {
+  try {
+    await _apiPostMsg('/api/trading', {action: 'cancel', account: tradingAccount(), order_id: id});
+    await loadTrading();
+    _setPageMsg('trMsg', '✅ 订单 #' + id + ' 已撤单', 'ok');
+  } catch (e) {
+    _setPageMsg('trMsg', '❌ 撤单失败：' + e.message, 'err');
+  }
+}
+
+async function runTradingSignals() {
+  const account = tradingAccount();
+  const symbols = (document.getElementById('trRunSymbols').value || '').trim();
+  const strategy = (document.getElementById('trRunStrategy').value || 'ma_cross').trim() || 'ma_cross';
+  const days = parseInt(document.getElementById('trRunDays').value || '90', 10) || 90;
+  if (!symbols) { _setPageMsg('trMsg', '❌ 请填写至少一个标的', 'err'); return; }
+  _setPageMsg('trMsg', '⏳ 正在生成信号并执行...', '');
+  const box = document.getElementById('trRunResult');
+  try {
+    const r = await _apiPostMsg('/api/trading', {action: 'run', account, symbols, strategy, days});
+    const results = r.results || [];
+    if (box) {
+      box.innerHTML = `<table class="data-table"><thead><tr><th>标的</th><th>信号</th><th>置信度</th><th>执行</th><th>原因 / 订单</th></tr></thead><tbody>` +
+        results.map(x => {
+          const ord = x.order;
+          const detail = ord ? `#${ord.id} ${ord.status} ${ord.note || ''}` : (x.reason || '');
+          const actCls = x.action === 'buy' ? 'price-up' : (x.action === 'sell' ? 'price-down' : '');
+          return `<tr>
+            <td>${escHtml(x.symbol)}</td>
+            <td class="${actCls}">${escHtml(x.action || 'hold')}</td>
+            <td>${(Number(x.confidence || 0) * 100).toFixed(0)}%</td>
+            <td>${x.executed ? '✅ 已执行' : '—'}</td>
+            <td>${escHtml(detail)}</td>
+          </tr>`;
+        }).join('') + '</tbody></table>';
+    }
+    await loadTrading();
+    _setPageMsg('trMsg', '✅ 信号执行完成：' + results.length + ' 个标的', 'ok');
+  } catch (e) {
+    _setPageMsg('trMsg', '❌ 信号执行失败：' + e.message, 'err');
+  }
+}
+
+async function runTradingExits() {
+  const account = tradingAccount();
+  const box = document.getElementById('trRunResult');
+  try {
+    const r = await _apiPostMsg('/api/trading', {action: 'exits', account, auto: true});
+    const results = r.results || [];
+    let msg, kind;
+    if (!results.length) {
+      msg = '✅ 未触发止损/止盈';
+      kind = 'ok';
+      if (box) box.innerHTML = '';
+    } else {
+      if (box) {
+        box.innerHTML = `<table class="data-table"><thead><tr><th>标的</th><th>触发</th><th>盈亏%</th><th>数量</th><th>执行</th><th>原因</th></tr></thead><tbody>` +
+          results.map(e => `<tr>
+            <td>${escHtml(e.symbol)}</td>
+            <td>${escHtml(e.trigger || '')}</td>
+            <td class="${Number(e.pnl_pct || 0) >= 0 ? 'price-up' : 'price-down'}">${_fmtNum(e.pnl_pct, 2)}%</td>
+            <td>${_fmtNum(e.quantity, 0)}</td>
+            <td>${e.executed ? '✅' : '⚠️'}</td>
+            <td>${escHtml(e.reason || '')}</td>
+          </tr>`).join('') + '</tbody></table>';
+      }
+      msg = '⚠️ 触发止损/止盈：' + results.length + ' 个持仓';
+      kind = 'ok';
+    }
+    await loadTrading();
+    _setPageMsg('trMsg', msg, kind);
+  } catch (e) {
+    _setPageMsg('trMsg', '❌ 检查失败：' + e.message, 'err');
+  }
+}
+
+async function toggleKill() {
+  const current = !!(TRSTATE.data && TRSTATE.data.config && TRSTATE.data.config.kill_switch);
+  try {
+    await _apiPostMsg('/api/trading', {action: 'kill', account: tradingAccount(), on: !current});
+    await loadTrading();
+    _setPageMsg('trMsg', !current ? '🛑 熔断开关已开启（禁止买入）' : '🟢 熔断开关已关闭', 'ok');
+  } catch (e) {
+    _setPageMsg('trMsg', '❌ 切换熔断失败：' + e.message, 'err');
+  }
+}
+
+async function saveTradingConfig() {
+  const updates = {
+    max_position_pct: parseFloat(document.getElementById('trCfgPos').value),
+    stop_loss_pct: parseFloat(document.getElementById('trCfgSL').value),
+    take_profit_pct: parseFloat(document.getElementById('trCfgTP').value),
+    trade_size_pct: parseFloat(document.getElementById('trCfgSize').value),
+    enforce_t1: !!document.getElementById('trCfgT1').checked,
+  };
+  for (const k of ['max_position_pct', 'stop_loss_pct', 'take_profit_pct', 'trade_size_pct']) {
+    if (!Number.isFinite(updates[k])) { _setPageMsg('trMsg', '❌ 风控参数必须为数字', 'err'); return; }
+  }
+  try {
+    await _apiPostMsg('/api/trading', {action: 'config', account: tradingAccount(), updates});
+    await loadTrading();
+    _setPageMsg('trMsg', '✅ 风控参数已保存', 'ok');
+  } catch (e) {
+    _setPageMsg('trMsg', '❌ 保存失败：' + e.message, 'err');
+  }
+}
+
+// ============================================================
+// v1.0 MULTI-LANGUAGE DOCS
+// ============================================================
+const DOCS = {lang: 'zh', page: 'index'};
+
+async function loadDocs(lang, page) {
+  if (lang) DOCS.lang = lang;
+  if (page) DOCS.page = page;
+  const nav = document.getElementById('docsNav');
+  const box = document.getElementById('docsContent');
+  try {
+    const data = await apiGet('/api/docs?lang=' + encodeURIComponent(DOCS.lang) + '&page=' + encodeURIComponent(DOCS.page));
+    DOCS.lang = data.lang || DOCS.lang;
+    DOCS.page = data.page || DOCS.page;
+    const pageLabel = {index: '总览', marketplace: '策略市场', trading: '实盘交易'};
+    if (nav) {
+      const langBtns = (data.langs || []).map(l =>
+        `<button class="btn-${l.code === DOCS.lang ? 'primary' : 'secondary'} btn-sm" onclick="loadDocs('${escHtml(l.code)}','${escHtml(DOCS.page)}')">${escHtml(l.label)}</button>`
+      ).join('');
+      const pageBtns = (data.pages || []).map(pg =>
+        `<button class="btn-${pg === DOCS.page ? 'primary' : 'secondary'} btn-sm" onclick="loadDocs('${escHtml(DOCS.lang)}','${escHtml(pg)}')">${escHtml(pageLabel[pg] || pg)}</button>`
+      ).join('');
+      nav.innerHTML = langBtns + '<span style="width:1px;background:var(--border-default);margin:0 6px"></span>' + pageBtns;
+    }
+    if (box) box.innerHTML = '<div class="doc-body">' + (data.html || '') + '</div>';
+  } catch (e) {
+    if (box) box.innerHTML = '<div class="empty-state"><p>❌ 文档加载失败：' + escHtml(e.message) + '</p></div>';
+  }
 }
 
 // ============================================================
